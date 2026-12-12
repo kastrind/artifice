@@ -311,6 +311,7 @@ class Engine3D
 		uint64_t compoundModelId = 0;
 		std::vector<std::string> compoundModelFileNames;
 		std::map<std::string, uint64_t> compoundModelFileNames2Ids;
+		std::map<std::string, std::string> compoundModelFileNames2Names;
 		std::map<uint64_t, std::string> compoundModelIds2FileNames;
 		std::vector<std::string> compoundModelEditOptions = {"model", "scale", "rotationX/pitch", "rotationY/yaw", "rotationZ/roll"};
 		unsigned short compoundModelEditOptionIndex = 0;

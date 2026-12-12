@@ -1,0 +1,15 @@
+# metadata compoundModelId
+metadata,1788306113739
+model_name,thingy739
+# for compound model heads:
+# id compoundModel scaleX scaleY scaleZ rotationX rotationY rotationZ positionX positionY positionZ compoundModelId
+# for primitive models (shapes):
+# id shape texture width height depth isSolid rotationX rotationY rotationZ positionX positionY positionZ
+1788306138007,cube,steel_border_wooden_box,0.1,0.1,0.1,true,-0,0,-0,0,0,0
+1788306173376,cube,steel_border_wooden_box,0.1,0.1,0.1,true,-0,0,-0,0.0150001,-0.1,0.0550001
+1788306195725,rectangle,transparent,0.01,0.01,0,false,-0.592032,-0.341985,0.221818,-0.0899999,0.14,0.135
+1788306211840,rectangle,transparent,0.01,0.01,0,false,-3.10737,0.0762665,-3.13898,0.05,0.015,-0.095
+# id point_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic
+1788306211840,point_light,0.05,0.015,-0.095,255,255,255,0.5,0.9,1,0.7,1.8
+# id spot_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic dirX dirY dirZ cutoff outerCutoff
+1788306195725,spot_light,-0.0899999,0.14,0.135,255,255,255,0.5,0.9,1,0.7,1.8,0.335358,-0.525732,-0.781755,15,20

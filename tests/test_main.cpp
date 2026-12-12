@@ -1,4 +1,7 @@
 #include <gtest/gtest.h>
+#include "../Configuration.h"
+
+CFG cfg;
 
 int main(int argc, char **argv) {
     testing::InitGoogleTest(&argc, argv);

@@ -21,6 +21,7 @@ class Level
 		class metadata {
 			public:
 				uint64_t compoundModelId = 0;
+				std::string compoundModelName;
 		};
 
 	public:
@@ -41,6 +42,8 @@ class Level
 		uint64_t cubePointsCnt = 0;
 
 		glm::vec3 playerPosition;
+
+		glm::vec3 playerFront = glm::vec3(0.0f, 0.0f, -1.0f);
 
 		Light light;
 

@@ -486,6 +486,7 @@ void Engine3D::readCompoundModelFileNames()
 	std::string filename;
 	compoundModelFileNames.clear();
 	compoundModelFileNames2Ids.clear();
+	compoundModelFileNames2Names.clear();
 	compoundModelIds2FileNames.clear();
 	
 	for (const auto & entry : std::filesystem::directory_iterator(cfg.COMPOUND_MODELS_PATH))
@@ -506,49 +507,25 @@ void Engine3D::readCompoundModelFileNames()
 			}
 
 			uint64_t compoundModelId = 0;
-
-			while (!f.eof())
+			std::string modelName;
+			std::string line;
+			while (std::getline(f, line))
 			{
-				char line[256];
-				f.getline(line, 256);
-
-				std::stringstream s;
-				std::string streamstring;
-		
-				s << line;
-				s >> streamstring;
-
-				//std::cout << " line: " << line << std::endl;
-
-				if (streamstring.c_str()[0] == '#')
-				{
-					//std::cout << "ignoring comment " << streamstring.c_str() << std::endl;
-					continue;
+				if (line.rfind("metadata,", 0) == 0) {
+					compoundModelId = std::strtoull(line.c_str() + 9, nullptr, 0);
+				} else if (line.rfind("model_name,", 0) == 0) {
+					modelName = line.substr(11);
+					if (!modelName.empty() && modelName.back() == '\r') modelName.pop_back();
 				}
-				else
-				{
-					std::string linestring(line);
-					std::istringstream ss(linestring);
-					std::string token;
-					unsigned int i = -1;
-					std::string tokens[Level::NUM_ATTRIBUTES];
-					while(std::getline(ss, token, ',')) {
-						if (i == 1 && tokens[0] == "metadata") break;
-						tokens[++i] = token;
-					}
-					if (i == 1 && tokens[0]== "metadata") {
-						char* compoundModelIdEndPtr;
-						compoundModelId = std::strtoul(tokens[1].c_str(), &compoundModelIdEndPtr, 0);
-			compoundModelFileNames2Ids[filename] = compoundModelId;
-			compoundModelIds2FileNames[compoundModelId] = filename;
-		}
-	}
-}
+			}
 			f.close();
 			if (compoundModelId == 0)
 			{
 				throw std::runtime_error("Failed to read compound model id from path " + filename);
 			}
+			compoundModelFileNames2Ids[filename] = compoundModelId;
+			compoundModelIds2FileNames[compoundModelId] = filename;
+			compoundModelFileNames2Names[filename] = modelName;
 		}
 	}
 }
@@ -1751,6 +1728,15 @@ void Engine3D::setLevel(Level* level)
 	}
 	modelPointsCnt = level->modelPointsCnt;
 	cubePointsCnt = level->cubePointsCnt;
+	float frontLength = glm::length(level->playerFront);
+	if (std::isfinite(frontLength) && frontLength > 0.0001f) {
+		glm::vec3 front = level->playerFront / frontLength;
+		yaw = glm::degrees(std::atan2(front.z, front.x));
+		pitch = glm::degrees(std::asin(glm::clamp(front.y, -1.0f, 1.0f)));
+		glm::vec3 right = glm::cross(front, personUp);
+		if (glm::length(right) > 0.0001f) setPersonRight(glm::normalize(right));
+		setPersonFront(front);
+	}
 	setPersonPos(level->playerPosition);
 	this->light = level->light;
 	for (PointLight& pl : level->pointLights)

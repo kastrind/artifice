@@ -10,6 +10,8 @@ class Light {
 
 		uint64_t id = 0;
 
+		uint64_t compoundModelId = 0;
+
 		glm::vec3 direction;
 
 		glm::vec3 color = glm::vec3(1.0f, 1.0f, 1.0f);

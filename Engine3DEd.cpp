@@ -134,37 +134,99 @@ void Engine3D::edit(float elapsedTime)
 					if (mdl->isInDOF && mdl->isInFOV)
 					{
 						compoundModel.models.push_back(mdl);
+						if (!mdl->isSolid && mdl->modelMesh.shape == shapetype::RECTANGLE && mdl->texture == "transparent")
+						{
+							// light handle model - also save associated light data
+							bool found = false;
+							for (auto& pl : pointLights)
+							{
+								if (pl.id == mdl->id)
+								{
+									compoundModel.pointLights.push_back(pl);
+									found = true;
+									break;
+								}
+							}
+							if (!found)
+							{
+								for (auto& sl : spotLights)
+								{
+									if (sl.id == mdl->id)
+									{
+										compoundModel.spotLights.push_back(sl);
+										break;
+									}
+								}
+							}
+						}
 					}
 				}
-				if (compoundModel.models.size() > 0)
+				if (compoundModel.models.size() > 0 || compoundModel.pointLights.size() > 0 || compoundModel.spotLights.size() > 0)
 				{
 					compoundModel.save(cfg.COMPOUND_MODELS_PATH + cfg.PATH_SEP + std::to_string(compoundModelId) + ".cmdl");
 					compoundModelId = getTimeSinceEpoch();
 				}
 				else
 				{
-					std::cout << "No models in view to save compound model!" << std::endl;
+					std::cout << "No models or lights in view to save compound model!" << std::endl;
 				}
 
 			}
 			else if (modelMode == modelmode::EDIT)
 			{
-				CompoundModel compoundModel(compoundModelId);
+				if (editingCompoundModelFileNameIndex >= compoundModelFileNames.size()) {
+					std::cout << "No compound model selected to edit!" << std::endl;
+					mtx.unlock();
+					return;
+				}
+				auto selectedModel = compoundModelFileNames2Ids.find(compoundModelFileNames[editingCompoundModelFileNameIndex]);
+				if (selectedModel == compoundModelFileNames2Ids.end() || selectedModel->second == 0) {
+					std::cout << "Invalid compound model ID!" << std::endl;
+					mtx.unlock();
+					return;
+				}
+				CompoundModel compoundModel(selectedModel->second);
+				compoundModel.name = compoundModelFileNames2Names[compoundModelFileNames[editingCompoundModelFileNameIndex]];
 				for (auto& mdl : ptrModelsToRender)
 				{
 					if (mdl->isInDOF && mdl->isInFOV)
 					{
 						compoundModel.models.push_back(mdl);
+						if (!mdl->isSolid && mdl->modelMesh.shape == shapetype::RECTANGLE && mdl->texture == "transparent")
+						{
+							// light handle model - also save associated light data
+							bool found = false;
+							for (auto& pl : pointLights)
+							{
+								if (pl.id == mdl->id)
+								{
+									compoundModel.pointLights.push_back(pl);
+									found = true;
+									break;
+								}
+							}
+							if (!found)
+							{
+								for (auto& sl : spotLights)
+								{
+									if (sl.id == mdl->id)
+									{
+										compoundModel.spotLights.push_back(sl);
+										break;
+									}
+								}
+							}
+						}
 					}
 				}
-				if (compoundModel.models.size() > 0)
+				if (compoundModel.models.size() > 0 || compoundModel.pointLights.size() > 0 || compoundModel.spotLights.size() > 0)
 				{
 					compoundModel.save(cfg.COMPOUND_MODELS_PATH + cfg.PATH_SEP + compoundModelFileNames[editingCompoundModelFileNameIndex] + ".cmdl");
 					compoundModelId = getTimeSinceEpoch();
 				}
 				else
 				{
-					std::cout << "No models in view to save compound model!" << std::endl;
+					std::cout << "No models or lights in view to save compound model!" << std::endl;
 				}
 			}
 			else if (modelMode == modelmode::OFF)
@@ -180,6 +242,7 @@ void Engine3D::edit(float elapsedTime)
 					level->cubePointsCnt = cubePointsCnt;
 					level->models = ptrModelsToRender;
 					level->playerPosition = getPersonPos();
+					level->playerFront = getPersonFront();
 					level->save();
 				}
 			}
@@ -221,10 +284,10 @@ void Engine3D::edit(float elapsedTime)
 				if (modelInFocus->isRootModel) {
 					std::cout << "1 located compound model root with id " << modelInFocus->compoundModelId << std::endl;
 					modelIdToDelete = modelInFocus->id;
-				}else if (modelInFocus->isHeadModel) {
+				}else if (modelInFocus->isHeadModel && modelInFocus->rootModel != nullptr) {
 					std::cout << "2 located compound model root with id " << modelInFocus->rootModel->compoundModelId << std::endl;
 					modelIdToDelete = modelInFocus->rootModel->id;
-				}else if (modelInFocus->compoundModelId > 0) {
+				}else if (modelInFocus->compoundModelId > 0 && modelInFocus->headModel != nullptr && modelInFocus->headModel->rootModel != nullptr) {
 					std::cout << "3 located compound model root with id " << modelInFocus->headModel->rootModel->compoundModelId << std::endl;
 					modelIdToDelete = modelInFocus->headModel->rootModel->id;
 				}
@@ -232,17 +295,49 @@ void Engine3D::edit(float elapsedTime)
 				for (auto& mdl : ptrModelsToRender) {
 					if (mdl->compoundModelId == 0) continue;
 					if ( (mdl->id == modelIdToDelete) ||
-					(mdl->isHeadModel && mdl->rootModel->id == modelIdToDelete) ||
-					(!mdl->isHeadModel && mdl->headModel != nullptr && mdl->headModel->rootModel->id == modelIdToDelete)
+					(mdl->isHeadModel && mdl->rootModel != nullptr && mdl->rootModel->id == modelIdToDelete) ||
+					(!mdl->isHeadModel && mdl->headModel != nullptr && mdl->headModel->rootModel != nullptr && mdl->headModel->rootModel->id == modelIdToDelete)
 					) {
 						modelsToDelete.push_back(mdl);
 						std::cout << "shall delete model with id " << mdl->id << std::endl;
 					}
 				}
 				std::cout << "models to delete: " << modelsToDelete.size() << std::endl;
+				bool removedPointLight = false;
+				bool removedSpotLight = false;
 				for (auto& mdl : modelsToDelete) {
+					if (!mdl->isSolid && mdl->modelMesh.shape == shapetype::RECTANGLE && mdl->texture == "transparent") {
+						for (auto it = pointLights.begin(); it != pointLights.end(); ++it) {
+							if (it->id == mdl->id) {
+								pointLights.erase(it);
+								removedPointLight = true;
+								break;
+							}
+						}
+						for (auto it = spotLights.begin(); it != spotLights.end(); ++it) {
+							if (it->id == mdl->id) {
+								spotLights.erase(it);
+								removedSpotLight = true;
+								break;
+							}
+						}
+					}
 					removeModel(mdl);
 					isEdited = true;
+				}
+				if (removedPointLight) {
+					if (pointLights.size() == 0) {
+						PointLight pointLight(glm::vec3(0.0f, 0.0f, 0.0f), 0.0f, 0.0f, 0.0f);
+						pointLights.push_back(pointLight);
+					}
+					Utility::replaceLineInFile("shaders/lighting.glfs", 7, "#define NR_POINT_LIGHTS " + std::to_string(pointLights.size()));
+				}
+				if (removedSpotLight) {
+					if (spotLights.size() == 0) {
+						SpotLight spotLight(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 0.0f), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+						spotLights.push_back(spotLight);
+					}
+					Utility::replaceLineInFile("shaders/lighting.glfs", 10, "#define NR_SPOT_LIGHTS " + std::to_string(spotLights.size()));
 				}
 				modelsToDelete.clear();
 				modelIdToDelete = 0;
@@ -412,6 +507,10 @@ void Engine3D::edit(float elapsedTime)
 						isEdited = true;
 						std::cout << "also removed light handle model" << std::endl;
 						found = true;
+						if (pointLights.size() == 0) {
+							PointLight pointLight(glm::vec3(0.0f, 0.0f, 0.0f), 0.0f, 0.0f, 0.0f);
+							pointLights.push_back(pointLight);
+						}
 						// edit the lighting shader to reflect the number of point lights
 						Utility::replaceLineInFile("shaders/lighting.glfs", 7, "#define NR_POINT_LIGHTS " + std::to_string(pointLights.size()));
 						break;
@@ -427,6 +526,10 @@ void Engine3D::edit(float elapsedTime)
 							isEdited = true;
 							std::cout << "also removed light handle model" << std::endl;
 							found = true;
+							if (spotLights.size() == 0) {
+								SpotLight spotLight(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 0.0f), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+								spotLights.push_back(spotLight);
+							}
 							// edit the lighting shader to reflect the number of spot lights
 							Utility::replaceLineInFile("shaders/lighting.glfs", 10, "#define NR_SPOT_LIGHTS " + std::to_string(spotLights.size()));
 							break;
@@ -707,7 +810,7 @@ void Engine3D::edit(float elapsedTime)
 
 int64_t Engine3D::getTimeSinceEpoch()
 {
-	return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+	return Utility::nextTimestampId();
 }
 
 std::string Engine3D::shapeTypeToString(shapetype s)

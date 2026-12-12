@@ -1,6 +1,306 @@
 #include <gtest/gtest.h>
 #include "../Constructs3D.h"
+#include "../CompoundModel.h"
+#include "../Engine3D.h"
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <thread>
 #include <glm/glm.hpp>
+
+TEST(GeometryTest, ModelSelectionDisplaysNameOrFilename) {
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("artifice-model-names-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct RestoreDirectory {
+        std::filesystem::path path;
+        std::string original;
+        ~RestoreDirectory() { cfg.COMPOUND_MODELS_PATH = original; std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup{directory, cfg.COMPOUND_MODELS_PATH};
+    ASSERT_TRUE(std::filesystem::create_directory(directory));
+    cfg.COMPOUND_MODELS_PATH = directory.string();
+    {
+        std::ofstream named(directory / "1001.cmdl");
+        named << "metadata,1001\nmodel_name,Reading lamp, brass\n";
+        std::ofstream unnamed(directory / "1002.cmdl");
+        unnamed << "metadata,1002\n";
+    }
+    EventController events;
+    events.clearMouseMotionState();
+    Engine3D engine(nullptr, Camera(), 320, 240, 0.1f, 1000.0f, 90.0f, 20.0f,
+        0.1f, 0.2f, 0.0f, 5.0f, 1.5f, UserMode::EDITOR, &events);
+    bool* keys = events.getKeysPressed();
+    testing::internal::CaptureStdout();
+    keys[SupportedKeys::P] = true;
+    engine.update(0.016f);
+    keys[SupportedKeys::P] = false;
+    engine.update(0.016f);
+    for (int index = 0; index < 2; ++index) {
+        keys[SupportedKeys::MOUSE_WHEEL_UP] = true;
+        engine.update(0.016f);
+        keys[SupportedKeys::MOUSE_WHEEL_UP] = false;
+        engine.update(0.016f);
+    }
+    std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_NE(output.find("model: Reading lamp, brass"), std::string::npos);
+    EXPECT_NE(output.find("model: 1002"), std::string::npos);
+}
+
+TEST(LevelTest, PlayerFrontRoundTripsAndSurvivesEngineUpdate) {
+    const auto path = std::filesystem::temp_directory_path() /
+        ("artifice-player-front-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".lvl");
+    struct RemoveFile {
+        std::filesystem::path path;
+        ~RemoveFile() { std::error_code error; std::filesystem::remove(path, error); }
+    } cleanup{path};
+
+    Level original;
+    original.playerPosition = glm::vec3(2.0f, 3.0f, 4.0f);
+    original.playerFront = glm::vec3(0.36f, 0.48f, -0.8f);
+    original.light.direction = glm::vec3(0.0f, -1.0f, 0.0f);
+    original.save(path.string());
+
+    Level loaded;
+    std::ifstream input(path);
+    ASSERT_TRUE(input.is_open());
+    loaded.deserializeModels(input, loaded.models);
+    EXPECT_NEAR(loaded.playerFront.x, original.playerFront.x, 0.00001f);
+    EXPECT_NEAR(loaded.playerFront.y, original.playerFront.y, 0.00001f);
+    EXPECT_NEAR(loaded.playerFront.z, original.playerFront.z, 0.00001f);
+
+    EventController events;
+    Engine3D engine(nullptr, Camera(), 320, 240, 0.1f, 1000.0f, 90.0f, 20.0f,
+        0.1f, 0.2f, 0.0f, 5.0f, 1.5f, UserMode::PLAYER, &events);
+    engine.setLevel(&loaded);
+    EXPECT_NEAR(engine.getPersonPos().x, original.playerPosition.x, 0.00001f);
+    ASSERT_TRUE(engine.update(0.016f));
+    EXPECT_NEAR(engine.getPersonFront().x, original.playerFront.x, 0.00001f);
+    EXPECT_NEAR(engine.getPersonFront().y, original.playerFront.y, 0.00001f);
+    EXPECT_NEAR(engine.getPersonFront().z, original.playerFront.z, 0.00001f);
+}
+
+TEST(LevelTest, LegacyLevelUsesDefaultPlayerFront) {
+    const auto path = std::filesystem::temp_directory_path() /
+        ("artifice-legacy-level-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".lvl");
+    struct RemoveFile {
+        std::filesystem::path path;
+        ~RemoveFile() { std::error_code error; std::filesystem::remove(path, error); }
+    } cleanup{path};
+    {
+        std::ofstream output(path);
+        output << "player_position,1,2,3\n";
+    }
+    Level loaded;
+    std::ifstream input(path);
+    ASSERT_TRUE(input.is_open());
+    loaded.deserializeModels(input, loaded.models);
+    EXPECT_FLOAT_EQ(loaded.playerFront.x, 0.0f);
+    EXPECT_FLOAT_EQ(loaded.playerFront.y, 0.0f);
+    EXPECT_FLOAT_EQ(loaded.playerFront.z, -1.0f);
+}
+
+TEST(GeometryTest, NestedCompoundModelEditPreservesChildReferences) {
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("artifice-nesting-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct RestoreDirectory {
+        std::filesystem::path path;
+        std::string original;
+        ~RestoreDirectory() { cfg.COMPOUND_MODELS_PATH = original; std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup{directory, cfg.COMPOUND_MODELS_PATH};
+    ASSERT_TRUE(std::filesystem::create_directory(directory));
+    cfg.COMPOUND_MODELS_PATH = directory.string();
+    {
+        std::ofstream leaf(directory / "1003.cmdl");
+           leaf << "metadata,1003\n31,cube,box,1,1,1,true,0,0,0,0,0,0\n"
+               << "32,rectangle,transparent,0.01,0.01,0,false,0,0,0,1,0,0\n"
+               << "32,point_light,1,0,0,255,255,255,0.5,0.9,1,0.7,1.8\n";
+        std::ofstream child(directory / "1002.cmdl");
+        child << "metadata,1002\n21,compoundModel,1,1,1,0,0,0,0,0,0,1003\n";
+        std::ofstream parent(directory / "1001.cmdl");
+        parent << "metadata,1001\n11,compoundModel,1,1,1,0,0,0,0,0,0,1002\n";
+    }
+    Transform transform(glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(1.0f));
+    auto loaded = CompoundModel::create((directory / "1001.cmdl").string(), &transform, 0, 0, 1001);
+    EXPECT_TRUE(loaded->name.empty());
+    ASSERT_EQ(loaded->models.size(), 2u);
+    ASSERT_EQ(loaded->pointLights.size(), 1u);
+    EXPECT_EQ(loaded->pointLights[0].compoundModelId, 1003u);
+    loaded->save((directory / "1001.cmdl").string());
+
+    std::ifstream saved(directory / "1001.cmdl");
+    std::string content((std::istreambuf_iterator<char>(saved)), std::istreambuf_iterator<char>());
+    EXPECT_NE(content.find(",compoundModel,1,1,1,"), std::string::npos);
+    EXPECT_NE(content.find(",1002\n"), std::string::npos);
+    EXPECT_EQ(content.find(",point_light,"), std::string::npos);
+    auto reloaded = CompoundModel::create((directory / "1001.cmdl").string(), &transform, 0, 0, 1001);
+    EXPECT_EQ(reloaded->models.size(), 2u);
+    EXPECT_EQ(reloaded->pointLights.size(), 1u);
+
+    {
+        std::ofstream parent(directory / "1001.cmdl");
+        parent << "metadata,1001\n10,cube,box,1,1,1,true,0,0,0,0,0,0\n"
+               << "11,compoundModel,1,1,1,0,0,0,2,0,0,1002\n";
+    }
+    loaded = CompoundModel::create((directory / "1001.cmdl").string(), &transform, 0, 0, 1001);
+    ASSERT_EQ(loaded->models.size(), 3u);
+    EXPECT_EQ(loaded->models[1]->compoundModelId, 1002u);
+    loaded->save((directory / "1001.cmdl").string());
+    std::ifstream savedWithOwnShape(directory / "1001.cmdl");
+    content.assign(std::istreambuf_iterator<char>(savedWithOwnShape), std::istreambuf_iterator<char>());
+    EXPECT_NE(content.find(",cube,box,"), std::string::npos);
+    EXPECT_NE(content.find(",1002\n"), std::string::npos);
+    auto reloadedWithOwnShape = CompoundModel::create((directory / "1001.cmdl").string(), &transform, 0, 0, 1001);
+    ASSERT_EQ(reloadedWithOwnShape->models.size(), 3u);
+    EXPECT_EQ(reloadedWithOwnShape->pointLights.size(), 1u);
+
+    CompoundModel wrapper(1004);
+    wrapper.models = loaded->models;
+    wrapper.pointLights = loaded->pointLights;
+    wrapper.save((directory / "1004.cmdl").string());
+    std::ifstream savedWrapper(directory / "1004.cmdl");
+    content.assign(std::istreambuf_iterator<char>(savedWrapper), std::istreambuf_iterator<char>());
+    EXPECT_NE(content.find(",1001\n"), std::string::npos);
+    EXPECT_EQ(content.find(",1002\n"), std::string::npos);
+    EXPECT_EQ(content.find(",point_light,"), std::string::npos);
+    auto reloadedWrapper = CompoundModel::create((directory / "1004.cmdl").string(), &transform, 0, 0, 1004);
+    EXPECT_EQ(reloadedWrapper->models.size(), 3u);
+    EXPECT_EQ(reloadedWrapper->pointLights.size(), 1u);
+}
+
+TEST(GeometryTest, LevelLoadsRepeatedCompoundLightsIndependently) {
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("artifice-instances-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct RestoreDirectory {
+        std::filesystem::path path;
+        std::string original;
+        ~RestoreDirectory() { cfg.COMPOUND_MODELS_PATH = original; std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup{directory, cfg.COMPOUND_MODELS_PATH};
+    ASSERT_TRUE(std::filesystem::create_directory(directory));
+    cfg.COMPOUND_MODELS_PATH = directory.string();
+    {
+        std::ofstream asset(directory / "1001.cmdl");
+        asset << "metadata,1001\n"
+              << "21,cube,box,1,1,1,true,0,0,0,0,0,0\n"
+              << "22,rectangle,transparent,0.01,0.01,0,false,0,0,0,1,0,0\n"
+              << "23,rectangle,transparent,0.01,0.01,0,false,0,0,0,0,1,0\n"
+              << "22,point_light,1,0,0,255,255,255,0.5,0.9,1,0.7,1.8\n"
+              << "23,spot_light,0,1,0,255,255,255,0.5,0.9,1,0.7,1.8,0,0,-1,15,20\n";
+        std::ofstream levelFile(directory / "scene.lvl");
+        levelFile << "101,compoundModelRoot,1,1,1,0,0,0,0,0,0,1001\n"
+                  << "102,compoundModelRoot,1,1,1,0,0,0,10,0,0,1001\n";
+    }
+    Level level;
+    std::ifstream input(directory / "scene.lvl");
+    level.deserializeModels(input, level.models);
+    ASSERT_EQ(level.pointLights.size(), 2u);
+    ASSERT_EQ(level.spotLights.size(), 2u);
+    EXPECT_NE(level.pointLights[0].id, level.pointLights[1].id);
+    EXPECT_NE(level.spotLights[0].id, level.spotLights[1].id);
+    EXPECT_NEAR(level.pointLights[0].position.x, 1.0f, 0.0001f);
+    EXPECT_NEAR(level.pointLights[1].position.x, 11.0f, 0.0001f);
+    for (const PointLight& light : level.pointLights) {
+        EXPECT_EQ(std::count_if(level.models.begin(), level.models.end(),
+            [&](const std::shared_ptr<model>& part) { return part->id == light.id; }), 1);
+    }
+    for (const SpotLight& light : level.spotLights) {
+        EXPECT_EQ(std::count_if(level.models.begin(), level.models.end(),
+            [&](const std::shared_ptr<model>& part) { return part->id == light.id; }), 1);
+    }
+}
+
+TEST(GeometryTest, CompoundPlacementTransformsRootOnce) {
+    cube cubeShape(0.1f);
+    auto head = std::make_shared<cubeModel>(1, 0, "box", glm::vec3(0.0f), cubeShape);
+    auto child = std::make_shared<cubeModel>(2, 0, "box", glm::vec3(0.0f), cubeShape);
+    child->localOffset = glm::vec3(1.0f, 0.0f, 0.0f);
+    std::vector<std::shared_ptr<model>> models{head, child};
+
+    CompoundModel::updatePlacementTransforms(models, 2, glm::vec3(3.0f, 4.0f, 5.0f),
+        glm::vec3(0.0f, 0.0f, glm::radians(90.0f)), 2.0f);
+
+    glm::vec3 rootAxis = glm::vec3(head->modelMatrix * glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+    EXPECT_NEAR(rootAxis.x, 0.0f, 0.0001f);
+    EXPECT_NEAR(rootAxis.y, 2.0f, 0.0001f);
+    EXPECT_NEAR(child->position.x, 3.0f, 0.0001f);
+    EXPECT_NEAR(child->position.y, 6.0f, 0.0001f);
+}
+
+TEST(GeometryTest, CompoundInstancesHaveDistinctLightAndHandleIds) {
+    rectangle rectangleShape(0.01f, 0.01f);
+    CompoundModel first(10), second(10);
+    for (CompoundModel* instance : {&first, &second}) {
+        instance->models.push_back(std::make_shared<model>(41, 0, "transparent", glm::vec3(1.0f), rectangleShape, false));
+        instance->models.push_back(std::make_shared<model>(42, 6, "transparent", glm::vec3(2.0f), rectangleShape, false));
+        PointLight point(glm::vec3(1.0f), 1.0f, 0.7f, 1.8f);
+        point.id = 41;
+        instance->pointLights.push_back(point);
+        SpotLight spot(glm::vec3(2.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.0f, 0.7f, 1.8f, 15.0f, 20.0f);
+        spot.id = 42;
+        instance->spotLights.push_back(spot);
+        instance->assignLightInstanceIds();
+    }
+    EXPECT_EQ(first.models[0]->id, first.pointLights[0].id);
+    EXPECT_EQ(first.models[1]->id, first.spotLights[0].id);
+    EXPECT_EQ(second.models[0]->id, second.pointLights[0].id);
+    EXPECT_EQ(second.models[1]->id, second.spotLights[0].id);
+    EXPECT_NE(first.pointLights[0].id, second.pointLights[0].id);
+    EXPECT_NE(first.spotLights[0].id, second.spotLights[0].id);
+}
+
+TEST(GeometryTest, TimestampIdsAreDistinctDuringConcurrentCreation) {
+    constexpr size_t threadCount = 8;
+    constexpr size_t idsPerThread = 1000;
+    std::vector<int64_t> ids(threadCount * idsPerThread);
+    std::vector<std::thread> threads;
+    for (size_t threadIndex = 0; threadIndex < threadCount; ++threadIndex) {
+        threads.emplace_back([&, threadIndex] {
+            for (size_t index = 0; index < idsPerThread; ++index) {
+                ids[threadIndex * idsPerThread + index] = Utility::nextTimestampId();
+            }
+        });
+    }
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    std::sort(ids.begin(), ids.end());
+    EXPECT_EQ(std::adjacent_find(ids.begin(), ids.end()), ids.end());
+}
+
+TEST(GeometryTest, EditedCompoundModelSavesItsOwnParts) {
+    const uint64_t assetId = 1781038540257ULL;
+    const auto path = std::filesystem::temp_directory_path() /
+        ("artifice-compound-edit-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".cmdl");
+    struct RemoveFile {
+        std::filesystem::path path;
+        ~RemoveFile() { std::error_code error; std::filesystem::remove(path, error); }
+    } cleanup{path};
+
+    cube cubeShape(0.1f);
+    auto head = std::make_shared<cubeModel>(1, 0, "box", glm::vec3(3.0f, 4.0f, 5.0f), cubeShape);
+    head->compoundModelId = assetId;
+    head->isHeadModel = true;
+    auto child = std::make_shared<cubeModel>(2, 0, "box", glm::vec3(3.2f, 4.0f, 5.0f), cubeShape);
+    child->compoundModelId = assetId;
+    child->headModel = head;
+    rectangle rectangleShape(0.1f, 0.1f);
+    auto added = std::make_shared<model>(3, 0, "brickwall", glm::vec3(3.0f, 4.3f, 5.0f), rectangleShape);
+
+    CompoundModel edited(assetId);
+    edited.name = "Lamp, left side";
+    edited.models = {head, child, added};
+    edited.save(path.string());
+
+    Transform transform(glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(1.0f));
+    auto reloaded = CompoundModel::create(path.string(), &transform, 0, 0, assetId);
+    EXPECT_EQ(reloaded->id, assetId);
+    EXPECT_EQ(reloaded->name, "Lamp, left side");
+    ASSERT_EQ(reloaded->models.size(), 3u);
+    EXPECT_NEAR(reloaded->models[1]->position.x, 0.2f, 0.0001f);
+    EXPECT_NEAR(reloaded->models[2]->position.y, 0.3f, 0.0001f);
+    edited.name = std::string(300, 'x') + ", lamp";
+    edited.save(path.string());
+    auto longName = CompoundModel::create(path.string(), &transform, 0, 0, assetId);
+    EXPECT_EQ(longName->name, edited.name);
+}
 
 // Test triangle area calculation
 TEST(GeometryTest, TriangleArea) {

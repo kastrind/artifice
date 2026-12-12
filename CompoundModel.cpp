@@ -1,6 +1,56 @@
 #include "CompoundModel.h"
 
 std::set<uint64_t> CompoundModel::loadedIds;
+uint64_t CompoundModel::creationIndex = 0;
+
+void CompoundModel::updatePlacementTransforms(std::vector<std::shared_ptr<model>>& models, size_t partsCount, glm::vec3 position, glm::vec3 rotation, float scale)
+{
+	if (partsCount == 0 || partsCount > models.size()) return;
+	auto head = models[models.size() - partsCount];
+	head->position = position;
+	head->rotate(rotation.x, rotation.y, rotation.z);
+	head->modelMatrix = glm::translate(glm::mat4(1.0f), position) * head->rotationMatrix;
+	head->modelMatrix = glm::scale(head->modelMatrix, glm::vec3(scale));
+	head->headModelScale = glm::vec3(scale);
+	for (size_t index = 1; index < partsCount; ++index)
+	{
+		auto part = models[models.size() - partsCount + index];
+		part->modelMatrix = head->modelMatrix * glm::translate(glm::mat4(1.0f), part->localOffset) * part->rotationMatrix;
+		part->position = part->modelMatrix[3];
+	}
+}
+
+void CompoundModel::assignLightInstanceIds(uint64_t rootModelId)
+{
+	for (PointLight& pointLight : pointLights)
+	{
+		uint64_t instanceId = Utility::nextTimestampId();
+		for (const auto& model : models)
+		{
+			if (model->id == pointLight.id && !model->isSolid && model->modelMesh.shape == shapetype::RECTANGLE && model->texture == "transparent")
+			{
+				if (rootModelId != 0 && model == models[0]) instanceId = rootModelId;
+				model->id = instanceId;
+				break;
+			}
+		}
+		pointLight.id = instanceId;
+	}
+	for (SpotLight& spotLight : spotLights)
+	{
+		uint64_t instanceId = Utility::nextTimestampId();
+		for (const auto& model : models)
+		{
+			if (model->id == spotLight.id && !model->isSolid && model->modelMesh.shape == shapetype::RECTANGLE && model->texture == "transparent")
+			{
+				if (rootModelId != 0 && model == models[0]) instanceId = rootModelId;
+				model->id = instanceId;
+				break;
+			}
+		}
+		spotLight.id = instanceId;
+	}
+}
 
 void CompoundModel::save(std::string modelPath)
 {
@@ -19,6 +69,7 @@ void CompoundModel::save(std::string modelPath)
 	{
 		f << "# metadata compoundModelId" << std::endl;
 		f << "metadata," << id << std::endl;
+		f << "model_name," << name << std::endl;
 		f << "# for compound model heads:" << std::endl;
 		f << "# id compoundModel scaleX scaleY scaleZ rotationX rotationY rotationZ positionX positionY positionZ compoundModelId" << std::endl;
 		f << "# for primitive models (shapes):" << std::endl;
@@ -31,13 +82,22 @@ void CompoundModel::save(std::string modelPath)
 		{
 			model& m = *ptrModel;
 
-			// skip, because only head models of compound models need to be saved
-			if (m.compoundModelId > 0 && !m.isHeadModel)
+			uint64_t referencedModelId = 0;
+			if (!m.compoundModelAncestry.empty())
 			{
-				continue;
+				size_t index = m.compoundModelAncestry[0].first == id ? 1 : 0;
+				if (index < m.compoundModelAncestry.size())
+				{
+					if (!m.compoundModelAncestry[index].second) continue;
+					referencedModelId = m.compoundModelAncestry[index].first;
+				}
 			}
-			// for compound models: saves head models of compound models
-			else if (m.compoundModelId > 0 && m.isHeadModel)
+			else if (m.compoundModelId > 0 && m.compoundModelId != id)
+			{
+				if (!m.isHeadModel) continue;
+				referencedModelId = m.compoundModelId;
+			}
+			if (referencedModelId > 0)
 			{
 				float thetaRotX = atan2(-m.rotationMatrix[2][1], m.rotationMatrix[2][2]);
 				float thetaRotY = atan2(m.rotationMatrix[2][0], sqrt(m.rotationMatrix[2][1] * m.rotationMatrix[2][1] + m.rotationMatrix[2][2] * m.rotationMatrix[2][2]));
@@ -45,10 +105,10 @@ void CompoundModel::save(std::string modelPath)
 				f << m.id << ",compoundModel," << "1,1,1," << thetaRotX << "," << thetaRotY << "," << thetaRotZ;
 				if (is_first) { // first model position is always 0, 0, 0
 					first_position = m.position;
-					f << ",0,0,0," << m.compoundModelId << std::endl;
+					f << ",0,0,0," << referencedModelId << std::endl;
 					is_first = false;
 				}else { // else position is relative to first
-					f << "," << m.position.x - first_position.x << "," << m.position.y - first_position.y << "," << m.position.z - first_position.z << "," << m.compoundModelId << std::endl;
+					f << "," << m.position.x - first_position.x << "," << m.position.y - first_position.y << "," << m.position.z - first_position.z << "," << referencedModelId << std::endl;
 				}
 				continue;
 			}
@@ -89,25 +149,24 @@ void CompoundModel::save(std::string modelPath)
 			}
 		}
 
-		//TODO: save lights of the model too
-		// f << "# id point_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic" << std::endl;
-		// for (PointLight& pl : pointLights)
-		// {
-		// 	// point lights without id are ignored, like the unlit one which is added if no point lights exist
-		// 	if (pl.id == 0) {
-		// 		continue;
-		// 	}
-		// 	f << pl.id << "," << "point_light," << pl.position.x << "," << pl.position.y << "," << pl.position.z << "," << pl.color.r * 255 << "," << pl.color.g * 255 << "," << pl.color.b * 255 << "," << pl.diffuseIntensity << "," << pl.specularIntensity << "," << pl.constant << "," << pl.linear << "," << pl.quadratic << std::endl;
-		// }
-		// f << "# id spot_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic dirX dirY dirZ cutoff outerCutoff" << std::endl;
-		// for (SpotLight& sl : spotLights)
-		// {
-		// 	// spot lights without id are ignored, like the unlit one which is added if no spot lights exist
-		// 	if (sl.id == 0) {
-		// 		continue;
-		// 	}
-		// 	f << sl.id << "," << "spot_light," << sl.position.x << "," << sl.position.y << "," << sl.position.z << "," << sl.color.r * 255 << "," << sl.color.g * 255 << "," << sl.color.b * 255 << "," << sl.diffuseIntensity << "," << sl.specularIntensity << "," << sl.constant << "," << sl.linear << "," << sl.quadratic << "," << sl.direction.x << "," << sl.direction.y << "," << sl.direction.z << "," << sl.cutoff << "," << sl.outerCutoff << std::endl;
-		// }
+		f << "# id point_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic" << std::endl;
+		for (PointLight& pl : pointLights)
+		{
+			// point lights without id are ignored, like the unlit one which is added if no point lights exist
+			if (pl.id == 0 || (pl.compoundModelId != 0 && pl.compoundModelId != id)) {
+				continue;
+			}
+			f << pl.id << "," << "point_light," << (pl.position.x - first_position.x) << "," << (pl.position.y - first_position.y) << "," << (pl.position.z - first_position.z) << "," << pl.color.r * 255 << "," << pl.color.g * 255 << "," << pl.color.b * 255 << "," << pl.diffuseIntensity << "," << pl.specularIntensity << "," << pl.constant << "," << pl.linear << "," << pl.quadratic << std::endl;
+		}
+		f << "# id spot_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic dirX dirY dirZ cutoff outerCutoff" << std::endl;
+		for (SpotLight& sl : spotLights)
+		{
+			// spot lights without id are ignored, like the unlit one which is added if no spot lights exist
+			if (sl.id == 0 || (sl.compoundModelId != 0 && sl.compoundModelId != id)) {
+				continue;
+			}
+			f << sl.id << "," << "spot_light," << (sl.position.x - first_position.x) << "," << (sl.position.y - first_position.y) << "," << (sl.position.z - first_position.z) << "," << sl.color.r * 255 << "," << sl.color.g * 255 << "," << sl.color.b * 255 << "," << sl.diffuseIntensity << "," << sl.specularIntensity << "," << sl.constant << "," << sl.linear << "," << sl.quadratic << "," << sl.direction.x << "," << sl.direction.y << "," << sl.direction.z << "," << sl.cutoff << "," << sl.outerCutoff << std::endl;
+		}
 	}
 	f.close();
 }
@@ -124,12 +183,20 @@ void CompoundModel::load(std::string modelPath, Transform* transform)
 		return;
 	}
 	models.clear();
+	pointLights.clear();
+	spotLights.clear();
 	Level tempLevel;
 	tempLevel.modelPointsCnt = modelPointsCnt;
 	tempLevel.cubePointsCnt = cubePointsCnt;
 	tempLevel.deserializeModels(f, models);
 	id = tempLevel.meta.compoundModelId;
+	name = tempLevel.meta.compoundModelName;
 	std::cout << "loaded compoundmodelid: " << id << std::endl;
+	for (size_t index = 0; index < models.size(); ++index)
+	{
+		models[index]->compoundModelAncestry.insert(models[index]->compoundModelAncestry.begin(), std::make_pair(id, index == 0));
+	}
+
 	if (models.size() > 0)
 	{
 		models[0]->compoundModelId = id;
@@ -145,12 +212,60 @@ void CompoundModel::load(std::string modelPath, Transform* transform)
 	{
 		for (size_t i = 1; i < models.size(); ++i)
 		{
-			models[i]->compoundModelId = id;
-			models[i]->headModel = models[0];
+			if (models[i]->compoundModelAncestry.size() == 1) models[i]->compoundModelId = id;
+			if (models[i]->compoundModelAncestry.size() == 1 || models[i]->compoundModelAncestry[1].second) models[i]->headModel = models[0];
 			models[i]->localOffset = models[i]->position;
 			models[i]->modelMatrix = models[0]->modelMatrix * glm::translate(glm::mat4(1.0f), models[i]->localOffset) * models[i]->rotationMatrix;
 			models[i]->position = models[i]->modelMatrix[3];
 			models[i]->isTouched = true;
+		}
+	}
+	if (models.size() > 0)
+	{
+		for (PointLight pl : tempLevel.pointLights)
+		{
+			bool found = false;
+			for (const auto& m : models)
+			{
+				if (m->id == pl.id)
+				{
+					pl.position = m->position;
+					found = true;
+					break;
+				}
+			}
+			// Legacy fallback: for older .cmdl files saved without explicit light handle model records
+			if (!found)
+			{
+				pl.position = glm::vec3(models[0]->modelMatrix * glm::vec4(pl.position, 1.0f));
+			}
+			if (pl.compoundModelId == 0) pl.compoundModelId = id;
+			pointLights.push_back(pl);
+		}
+		for (SpotLight sl : tempLevel.spotLights)
+		{
+			bool found = false;
+			for (const auto& m : models)
+			{
+				if (m->id == sl.id)
+				{
+					sl.position = m->position;
+					sl.direction = glm::normalize(glm::vec3(m->modelMatrix * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f)));
+					found = true;
+					break;
+				}
+			}
+			// Legacy fallback: for older .cmdl files saved without explicit light handle model records
+			if (!found)
+			{
+				sl.position = glm::vec3(models[0]->modelMatrix * glm::vec4(sl.position, 1.0f));
+				if (glm::length(sl.direction) > 0.0001f)
+				{
+					sl.direction = glm::normalize(glm::vec3(models[0]->rotationMatrix * glm::vec4(sl.direction, 0.0f)));
+				}
+			}
+			if (sl.compoundModelId == 0) sl.compoundModelId = id;
+			spotLights.push_back(sl);
 		}
 	}
 	modelPointsCnt = tempLevel.modelPointsCnt;
@@ -159,12 +274,34 @@ void CompoundModel::load(std::string modelPath, Transform* transform)
 
 std::shared_ptr<CompoundModel> CompoundModel::create(std::string modelPath, Transform* transform, uint64_t modelPointsCntOffset, uint64_t cubePointsCntOffset, uint64_t id)
 {
+	creationIndex++;
 	CompoundModel compModel(modelPointsCntOffset, cubePointsCntOffset, id);
 	if (!registerLoadedId(id)) { // circular dependency protection
+		creationIndex = 0;
 		throw std::runtime_error("Circular dependency detected while loading compoound model " + std::to_string(id) + " from path " + modelPath);
 	}
+
 	compModel.load(modelPath, transform);
+	if (creationIndex == 1)
+	{
+		if (compModel.models.size() > 0)
+		{
+			compModel.models[0]->isRootModel = true;
+		}
+		if (compModel.models.size() > 1)
+		{
+			for (size_t i = 1; i < compModel.models.size(); ++i)
+			{
+				if (compModel.models[i]->isHeadModel)
+				{
+					compModel.models[i]->rootModel = compModel.models[0];
+				}
+			}
+		}
+	}
+
 	unregisterLoadedId(id); // circular dependency protection pt2
+	creationIndex--;
 	return std::make_shared<CompoundModel>(compModel);
 }
 

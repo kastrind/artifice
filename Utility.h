@@ -4,10 +4,25 @@
 #include <fstream>
 #include <vector>
 #include <string>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 
 class Utility {
 
 	public:
+
+		static int64_t nextTimestampId() {
+			static std::atomic<int64_t> lastId{0};
+			const int64_t timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+				std::chrono::system_clock::now().time_since_epoch()).count();
+			int64_t previous = lastId.load(std::memory_order_relaxed);
+			int64_t next;
+			do {
+				next = timestamp > previous ? timestamp : previous + 1;
+			} while (!lastId.compare_exchange_weak(previous, next, std::memory_order_relaxed));
+			return next;
+		}
 
 		// Function to replace a line in a file
 		static void replaceLineInFile(const std::string& filename, int lineNumber, const std::string& newContent) {

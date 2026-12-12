@@ -46,7 +46,7 @@ OBJ_NAME = artifice
 all : $(SRCS)
 	$(CC) $(SRCS) $(INCLUDE_PATHS) $(LIBRARY_PATHS) $(COMPILER_FLAGS) $(LINKER_FLAGS) -o $(OBJ_NAME)
 
-TEST_SRCS = tests/test_main.cpp tests/geometry_tests.cpp tests/lighting_tests.cpp
+TEST_SRCS = tests/test_main.cpp tests/geometry_tests.cpp tests/lighting_tests.cpp Level.cpp CompoundModel.cpp ShaderProgram.cpp ArtificeShaderProgram.cpp EventController.cpp Engine3D.cpp Engine3DEd.cpp Engine3DEdModel.cpp
 TEST_OBJ_NAME = artifice_tests
 TEST_LINKER_FLAGS = $(LINKER_FLAGS) -lgtest -lgtest_main -lpthread
 

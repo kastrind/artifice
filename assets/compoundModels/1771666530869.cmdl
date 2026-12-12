@@ -1,5 +1,6 @@
 # metadata compoundModelId
 metadata,1771666530869
+model_name,thingy869
 # for compound model heads:
 # id compoundModel scaleX scaleY scaleZ rotationX rotationY rotationZ positionX positionY positionZ compoundModelId
 # for primitive models (shapes):

@@ -307,8 +307,8 @@ class EventController
 		float mouseSensitivityX;
 		float mouseSensitivityY;
 
-		int mouseRelX;
-		int mouseRelY;
+		int mouseRelX = 0;
+		int mouseRelY = 0;
 
 		int mouseWheelY;
 		int prevMouseWheelY;

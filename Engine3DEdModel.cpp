@@ -1,4 +1,5 @@
 #include "Engine3D.h"
+#include <map>
 
 bool Engine3D::placeCompoundModel()
 {
@@ -15,10 +16,14 @@ bool Engine3D::placeCompoundModel()
 	// cycles through compound models (important: must NOT be editing one already)
 	} else if (compoundModelFileNames.size() > 0 && compoundModelEditOptions[compoundModelEditOptionIndex] == "model" && eventController->scrollUp(keysPressed, prevKeysPressed) && editingModel == nullptr) {
 		if (++editingCompoundModelFileNameIndex > compoundModelFileNames.size() - 1) editingCompoundModelFileNameIndex = 0;
-		std::cout << "model: " << compoundModelFileNames[editingCompoundModelFileNameIndex] << std::endl;
+		const std::string& filename = compoundModelFileNames[editingCompoundModelFileNameIndex];
+		const std::string& name = compoundModelFileNames2Names[filename];
+		std::cout << "model: " << (name.empty() ? filename : name) << std::endl;
 	} else if (compoundModelFileNames.size() > 0 && compoundModelEditOptions[compoundModelEditOptionIndex] == "model" && eventController->scrollDown(keysPressed, prevKeysPressed) && editingModel == nullptr) {
 		if (--editingCompoundModelFileNameIndex > compoundModelFileNames.size() - 1) editingCompoundModelFileNameIndex = compoundModelFileNames.size() - 1;
-		std::cout << "model: " << compoundModelFileNames[editingCompoundModelFileNameIndex] << std::endl;
+		const std::string& filename = compoundModelFileNames[editingCompoundModelFileNameIndex];
+		const std::string& name = compoundModelFileNames2Names[filename];
+		std::cout << "model: " << (name.empty() ? filename : name) << std::endl;
 
 	// decreases/increases scale
 	} else if (compoundModelEditOptions[compoundModelEditOptionIndex] == "scale" && eventController->scrollDown(keysPressed, prevKeysPressed)) {
@@ -65,9 +70,71 @@ bool Engine3D::placeCompoundModel()
 		{
 			Transform transform(position, glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(1.0f, 1.0f, 1.0f));
 			std::shared_ptr<CompoundModel> editingCompoundModel = CompoundModel::create(cfg.COMPOUND_MODELS_PATH + cfg.PATH_SEP + compoundModelFileNames[editingCompoundModelFileNameIndex] + ".cmdl", &transform);
-			editingCompoundModelPartsCount = editingCompoundModel->models.size();
+			editingCompoundModel->assignLightInstanceIds();
+			editingCompoundModelPartsCount = 0;
 			for (auto & mdl : editingCompoundModel->models) {
+				if (!mdl->isSolid && mdl->modelMesh.shape == shapetype::RECTANGLE && mdl->texture == "transparent") {
+					continue;
+				}
 				addModel(*mdl);
+				editingCompoundModelPartsCount++;
+			}
+
+			if (editingCompoundModelPartsCount > 0 || editingCompoundModel->pointLights.size() > 0 || editingCompoundModel->spotLights.size() > 0)
+			{
+				std::shared_ptr<model> editingCompoundModelHead = ptrModelsToRender[ptrModelsToRender.size() - std::max((size_t)1, editingCompoundModelPartsCount)];
+
+				for (PointLight pl : editingCompoundModel->pointLights) {
+					glm::vec3 localOffset = pl.position - editingCompoundModel->models[0]->position;
+					auto sourceHandle = std::find_if(editingCompoundModel->models.begin(), editingCompoundModel->models.end(),
+						[&](const std::shared_ptr<model>& part) { return part->id == pl.id && !part->isSolid && part->modelMesh.shape == shapetype::RECTANGLE && part->texture == "transparent"; });
+					if (pointLights.size() == 1 && pointLights[0].id == 0) {
+						pointLights.erase(pointLights.begin());
+					}
+					pointLights.push_back(pl);
+
+					addLightHandleModel(pl.id, pl.position, glm::mat4(1.0f));
+					std::shared_ptr<model> lightHandleModel = ptrModelsToRender.back();
+					lightHandleModel->compoundModelId = editingCompoundModelHead->compoundModelId;
+					lightHandleModel->headModel = editingCompoundModelHead;
+					lightHandleModel->localOffset = localOffset;
+					if (sourceHandle != editingCompoundModel->models.end()) lightHandleModel->compoundModelAncestry = (*sourceHandle)->compoundModelAncestry;
+					editingCompoundModelPartsCount++;
+				}
+
+				for (SpotLight sl : editingCompoundModel->spotLights) {
+					glm::vec3 localOffset = sl.position - editingCompoundModel->models[0]->position;
+					auto sourceHandle = std::find_if(editingCompoundModel->models.begin(), editingCompoundModel->models.end(),
+						[&](const std::shared_ptr<model>& part) { return part->id == sl.id && !part->isSolid && part->modelMesh.shape == shapetype::RECTANGLE && part->texture == "transparent"; });
+					glm::vec3 dir = (glm::length(sl.direction) > 0.0001f) ? glm::normalize(sl.direction) : glm::vec3(0.0f, 0.0f, -1.0f);
+					if (spotLights.size() == 1 && spotLights[0].id == 0) {
+						spotLights.erase(spotLights.begin());
+					}
+					spotLights.push_back(sl);
+
+					glm::vec3 upTemp = (std::abs(dir.y) > 0.99f) ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+					glm::vec3 right = glm::normalize(glm::cross(dir, upTemp));
+					glm::vec3 up = glm::cross(right, dir);
+					glm::mat4 rotMatrix(1.0f);
+					rotMatrix[0] = glm::vec4(right, 0.0f);
+					rotMatrix[1] = glm::vec4(up, 0.0f);
+					rotMatrix[2] = glm::vec4(-dir, 0.0f);
+
+					addLightHandleModel(sl.id, sl.position, rotMatrix);
+					std::shared_ptr<model> lightHandleModel = ptrModelsToRender.back();
+					lightHandleModel->compoundModelId = editingCompoundModelHead->compoundModelId;
+					lightHandleModel->headModel = editingCompoundModelHead;
+					lightHandleModel->localOffset = localOffset;
+					if (sourceHandle != editingCompoundModel->models.end()) lightHandleModel->compoundModelAncestry = (*sourceHandle)->compoundModelAncestry;
+					editingCompoundModelPartsCount++;
+				}
+
+				if (editingCompoundModel->pointLights.size() > 0) {
+					Utility::replaceLineInFile("shaders/lighting.glfs", 7, "#define NR_POINT_LIGHTS " + std::to_string(pointLights.size()));
+				}
+				if (editingCompoundModel->spotLights.size() > 0) {
+					Utility::replaceLineInFile("shaders/lighting.glfs", 10, "#define NR_SPOT_LIGHTS " + std::to_string(spotLights.size()));
+				}
 			}
 		}else
 		{
@@ -84,18 +151,28 @@ bool Engine3D::placeCompoundModel()
 		glm::vec3 position = gridPersonPos + (editingDepth + originalCollidingDistanceH) * gridPersonFront;
 		std::shared_ptr<model> editingCompoundModelHead = ptrModelsToRender[ptrModelsToRender.size() - editingCompoundModelPartsCount];
 
-		editingCompoundModelHead->isRootModel = true;
-		editingCompoundModelHead->position = position;
-		editingCompoundModelHead->rotate(editingRotationX, editingRotationY, editingRotationZ);
-		editingCompoundModelHead->modelMatrix = glm::translate(glm::mat4(1.0f), editingCompoundModelHead->position) * editingCompoundModelHead->rotationMatrix;
-		editingCompoundModelHead->modelMatrix = glm::scale(editingCompoundModelHead->modelMatrix, glm::vec3(editingScale, editingScale, editingScale));
-		editingCompoundModelHead->headModelScale = glm::vec3(editingScale);
+		CompoundModel::updatePlacementTransforms(ptrModelsToRender, editingCompoundModelPartsCount, position,
+			glm::vec3(editingRotationX, editingRotationY, editingRotationZ), editingScale);
 
 		// go through the vector of pointers to models to render, from the back of the vector up to editingCompoundModelPartsCount number of models, to update their transform
-		for (size_t i = 0; i < editingCompoundModelPartsCount - 1 && i < ptrModelsToRender.size(); ++i) {
+		for (size_t i = 0; i + 1 < editingCompoundModelPartsCount && i < ptrModelsToRender.size(); ++i) {
 			std::shared_ptr<model> mdl = ptrModelsToRender[ptrModelsToRender.size() - 1 - i];
-			// real-time update of the compound model's transform
-			mdl->modelMatrix = editingCompoundModelHead->modelMatrix * glm::translate(glm::mat4(1.0f), mdl->localOffset) * mdl->rotationMatrix;
+			if (!mdl->isSolid && mdl->modelMesh.shape == shapetype::RECTANGLE && mdl->texture == "transparent") {
+				for (auto& pl : pointLights) {
+					if (pl.id == mdl->id) {
+						pl.position = mdl->position;
+						break;
+					}
+				}
+				for (auto& sl : spotLights) {
+					if (sl.id == mdl->id) {
+						sl.position = mdl->position;
+						glm::mat4 handleWorldRot = editingCompoundModelHead->rotationMatrix * mdl->rotationMatrix;
+						sl.direction = glm::normalize(glm::vec3(handleWorldRot * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f)));
+						break;
+					}
+				}
+			}
 		}
 	}
 

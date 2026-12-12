@@ -1,5 +1,9 @@
 # Artifice Engine v.0.0.2
 
+## Compound Model Names
+
+Set the optional name in a compound model's `.cmdl` file with `model_name,Reading lamp`. Add this line to older files if it is missing. The editor displays the name when scrolling through models; unnamed models display their filename. Re-enter model placement mode to refresh names after editing files.
+
 ## Development Environment Setup in Windows
 
 ### Instructions

@@ -19,6 +19,8 @@ void Level::save(std::string levelPath)
 	{
 		f << "# player position positionX positionY positionZ" << std::endl;
 		f << "player_position," << playerPosition.x << "," << playerPosition.y << "," << playerPosition.z << std::endl;
+		f << "# player front directionX directionY directionZ" << std::endl;
+		f << "player_front," << playerFront.x << "," << playerFront.y << "," << playerFront.z << std::endl;
 		f << "# light positionX positionY positionZ colorR colorG colorB ambientIntensity diffuseIntensity specularIntensity" << std::endl;
 		f << "light," << light.direction.x << "," << light.direction.y << "," << light.direction.z << "," << light.color.r * 255 << "," << light.color.g * 255 << "," << light.color.b * 255 << "," << light.ambientIntensity << "," << light.diffuseIntensity << "," << light.specularIntensity << std::endl;
 		if (assignedFlashLight) {
@@ -28,8 +30,9 @@ void Level::save(std::string levelPath)
 		f << "# id point_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic" << std::endl;
 		for (PointLight& pl : pointLights)
 		{
-			// point lights without id are ignored, like the unlit one which is added if no point lights exist
-			if (pl.id == 0) {
+			// Point Lights without id are ignored, like the unlit one which is added if no point lights exist.
+			// Also ignore lights that are part of compound models, because they are saved in the compound model file, not in the level file
+			if (pl.id == 0 || pl.compoundModelId > 0) {
 				continue;
 			}
 			f << pl.id << "," << "point_light," << pl.position.x << "," << pl.position.y << "," << pl.position.z << "," << pl.color.r * 255 << "," << pl.color.g * 255 << "," << pl.color.b * 255 << "," << pl.diffuseIntensity << "," << pl.specularIntensity << "," << pl.constant << "," << pl.linear << "," << pl.quadratic << std::endl;
@@ -37,14 +40,15 @@ void Level::save(std::string levelPath)
 		f << "# id spot_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic dirX dirY dirZ cutoff outerCutoff" << std::endl;
 		for (SpotLight& sl : spotLights)
 		{
-			// spot lights without id are ignored, like the unlit one which is added if no spot lights exist
-			if (sl.id == 0) {
+			// Spot Lights without id are ignored, like the unlit one which is added if no spot lights exist.
+			// Also ignore lights that are part of compound models, because they are saved in the compound model file, not in the level file
+			if (sl.id == 0 || sl.compoundModelId > 0) {
 				continue;
 			}
 			f << sl.id << "," << "spot_light," << sl.position.x << "," << sl.position.y << "," << sl.position.z << "," << sl.color.r * 255 << "," << sl.color.g * 255 << "," << sl.color.b * 255 << "," << sl.diffuseIntensity << "," << sl.specularIntensity << "," << sl.constant << "," << sl.linear << "," << sl.quadratic << "," << sl.direction.x << "," << sl.direction.y << "," << sl.direction.z << "," << sl.cutoff << "," << sl.outerCutoff << std::endl;
 		}
 		f << "# for compound model heads:" << std::endl;
-		f << "# id compoundModel scaleX scaleY scaleZ rotationX rotationY rotationZ positionX positionY positionZ compoundModelId isRoot" << std::endl;
+		f << "# id compoundModel scaleX scaleY scaleZ rotationX rotationY rotationZ positionX positionY positionZ compoundModelId" << std::endl;
 		f << "# for primitive models (shapes):" << std::endl;
 		f << "# id shape texture width height depth isSolid rotationX rotationY rotationZ positionX positionY positionZ" << std::endl;
 		for (auto &ptrModel : models)
@@ -138,11 +142,9 @@ void Level::deserializeModels(std::ifstream& f, std::vector<std::shared_ptr<mode
 {
 	bool existsSkyBox = false;
 
-	while (!f.eof())
+	std::string line;
+	while (std::getline(f, line))
 	{
-		char line[256];
-		f.getline(line, 256);
-
 		std::stringstream s;
 		std::string streamstring;
 		
@@ -222,6 +224,10 @@ void Level::deserializeModels(std::ifstream& f, std::vector<std::shared_ptr<mode
 				positionY = std::stof(tokens[2]);
 				positionZ = std::stof(tokens[3]);
 				playerPosition = glm::vec3(positionX, positionY, positionZ);
+			}else if (tokens[0] == "player_front" && i == 3) {
+				glm::vec3 front(std::stof(tokens[1]), std::stof(tokens[2]), std::stof(tokens[3]));
+				float length = glm::length(front);
+				if (std::isfinite(length) && length > 0.0001f) playerFront = front / length;
 			}else if (tokens[0] == "light") {
 				light.direction = glm::vec3(std::stof(tokens[1]), std::stof(tokens[2]), std::stof(tokens[3]));
 				light.color = glm::vec3(std::stoi(tokens[4])/255.0f, std::stoi(tokens[5])/255.0f, std::stoi(tokens[6])/255.0f);
@@ -296,6 +302,7 @@ void Level::deserializeModels(std::ifstream& f, std::vector<std::shared_ptr<mode
 				glm::vec3 headPosition = glm::vec3(positionX, positionY, positionZ);
 				Transform transform(headPosition, glm::vec3(rotationX, rotationY, rotationZ), glm::vec3(scaleX, scaleY, scaleZ));
 				std::shared_ptr<CompoundModel> cm = CompoundModel::create(cfg.COMPOUND_MODELS_PATH + cfg.PATH_SEP + std::to_string(compoundModelId) + ".cmdl", &transform, modelPointsCnt, cubePointsCnt, compoundModelId);
+				cm->assignLightInstanceIds(tokens[1] == "compoundModelRoot" ? id : 0);
 				if (tokens[1] == "compoundModelRoot") { // mark the compound models root
 					cm->models[0]->isRootModel = true;
 					cm->models[0]->id = id;
@@ -306,6 +313,13 @@ void Level::deserializeModels(std::ifstream& f, std::vector<std::shared_ptr<mode
 					}
 				}
 				models.insert(models.end(), cm->models.begin(), cm->models.end());
+				pointLights.insert(pointLights.end(), cm->pointLights.begin(), cm->pointLights.end());
+				spotLights.insert(spotLights.end(), cm->spotLights.begin(), cm->spotLights.end());
+				modelPointsCnt = cm->modelPointsCnt;
+				cubePointsCnt = cm->cubePointsCnt;
+			}else if (tokens[0] == "model_name" && i >= 1) {
+				meta.compoundModelName = linestring.substr(linestring.find(',') + 1);
+				if (!meta.compoundModelName.empty() && meta.compoundModelName.back() == '\r') meta.compoundModelName.pop_back();
 			}else if (i == 1 && tokens[0]== "metadata") {
 				char* compoundModelIdEndPtr;
 				meta.compoundModelId = std::strtoull(tokens[1].c_str(), &compoundModelIdEndPtr, 0);

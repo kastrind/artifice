@@ -1,13 +1,21 @@
 # metadata compoundModelId
 metadata,1781038540257
+model_name,thingy257
 # for compound model heads:
 # id compoundModel scaleX scaleY scaleZ rotationX rotationY rotationZ positionX positionY positionZ compoundModelId
 # for primitive models (shapes):
 # id shape texture width height depth isSolid rotationX rotationY rotationZ positionX positionY positionZ
-1781038603667,cube,box,0.1,0.1,0.1,true,-0,0,-0,0,0,0
-1781038607162,cube,box,0.1,0.1,0.1,true,-0,0,-0,0.0510919,-0.0102081,-0.0841398
-1781038609046,cube,box,0.1,0.1,0.1,true,-0,0,-0,0.116268,-0.0171925,0.00526214
-1781038634808,rectangle,brickwall,0.1,0.1,0,true,-0,0,-0,0.119963,-0.0255085,-0.0905168
-1781038679890,rectangle,brickwall,0.1,0.1,0,true,-0,0,-0,0.201873,0.0122061,0.116547
-1781038683134,rectangle,brickwall,0.1,0.1,0,true,-0,0,-0,0.0387647,0.00761402,0.123683
-1781038689324,rectangle,brickwall,0.1,0.1,0,true,-0,0,-0,-0.0789135,0.0229176,-0.0487974
+1797033325871,cube,box,0.1,0.1,0.1,true,-0,0,-0,0,0,0
+1797033266225,rectangle,brickwall,0.1,0.1,0,true,-0,0,-0,-0.0789135,0.0229175,-0.0487974
+1797033266226,rectangle,brickwall,0.1,0.1,0,true,-0,0,-0,0,0,-0.0999999
+1797033459108,rectangle,transparent,0.01,0.01,0,false,-1.51604,0.0594736,-0.825836,-0.025,0.14,-0.0250001
+1797033301421,cuboid,brickwall,0.1,0.1,0.1,true,-0,0,-0,0.075,0.0149999,-0.0450001
+1797033459109,rectangle,transparent,0.01,0.01,0,false,-0.31592,0.0603321,-0.0197061,-0.02,0.115,0.04
+1797033459110,rectangle,transparent,0.01,0.01,0,false,2.9757,0.0743378,3.12916,-0.02,0.0899999,-0.075
+1797033495926,rectangle,transparent,0.01,0.01,0,false,0.0586571,0.00374529,0.00021994,-0.065,0.089,-0.0250001
+# id point_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic
+# id spot_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic dirX dirY dirZ cutoff outerCutoff
+1797033459108,spot_light,-0.025,0.14,-0.0250001,255,255,255,0.5,0.9,1,0.7,1.8,-0.0594386,-0.996736,-0.0546322,15,20
+1797033459109,spot_light,-0.02,0.115,0.04,255,255,255,0.5,0.9,1,0.7,1.8,-0.0602955,-0.310126,-0.948782,15,20
+1797033459110,spot_light,-0.02,0.0899999,-0.075,255,255,255,0.5,0.9,1,0.7,1.8,-0.0742694,0.164677,0.983548,15,20
+1797033495926,spot_light,-0.065,0.089,-0.0250001,255,255,255,0.5,0.9,1,0.7,1.8,-0.00374528,0.0586231,-0.998273,15,20

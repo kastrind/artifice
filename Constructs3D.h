@@ -11,6 +11,7 @@
 #include <iostream>
 #include <memory>
 #include <cstdint>
+#include <utility>
 
 
 typedef enum axis {
@@ -401,6 +402,7 @@ typedef struct model {
 
 		uint64_t id;
 		uint64_t compoundModelId = 0;
+		std::vector<std::pair<uint64_t, bool>> compoundModelAncestry;
 		bool isRootModel = false; // for compound models, a root compound model is not contained by any other compound model
 		std::shared_ptr<model> rootModel = nullptr; // for compound models, points to the root compound model
 		bool isHeadModel = false; // for compound models, a head model is the first model contained

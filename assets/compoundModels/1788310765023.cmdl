@@ -1,0 +1,22 @@
+# metadata compoundModelId
+metadata,1788310765023
+model_name,thingy023
+# for compound model heads:
+# id compoundModel scaleX scaleY scaleZ rotationX rotationY rotationZ positionX positionY positionZ compoundModelId
+# for primitive models (shapes):
+# id shape texture width height depth isSolid rotationX rotationY rotationZ positionX positionY positionZ
+1788310768388,cube,box,0.1,0.1,0.1,true,-0,0,-0,0,0,0
+1788310769595,cube,box,0.1,0.1,0.1,true,-0,0,-0,0,-0.015,-0.125
+1788310771985,cube,box,0.1,0.1,0.1,true,-0,0,-0,0.215,0.015,-0.0549998
+1788310779405,rectangle,transparent,0.01,0.01,0,false,-1.57445,-0.0542287,1.6381,0.0799994,0.395,-0.0549998
+1788310786177,rectangle,transparent,0.01,0.01,0,false,-1.5598,-0.0595458,1.38813,0.28,0.295,-0.0549998
+1788310793302,rectangle,transparent,0.01,0.01,0,false,-1.6378,-0.0260707,2.77106,-0.0350003,-0.005,-0.0399997
+1788310799331,rectangle,transparent,0.01,0.01,0,false,-2.99319,-0.0701307,3.13112,-0.0200005,0.03,-0.305
+1788310803228,rectangle,transparent,0.01,0.01,0,false,-3.05227,-0.0103462,3.14067,0.165,0.03,-0.205
+# id point_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic
+1788310803228,point_light,0.165,0.03,-0.205,255,255,255,0.5,0.9,1,0.7,1.8
+# id spot_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic dirX dirY dirZ cutoff outerCutoff
+1788310779405,spot_light,0.0799994,0.395,-0.0549998,255,255,255,0.5,0.9,1,0.7,1.8,0.0542021,-0.998523,0.00364829,15,20
+1788310786177,spot_light,0.28,0.295,-0.0549998,255,255,255,0.5,0.9,1,0.7,1.8,0.0595106,-0.998167,-0.0109729,15,20
+1788310793302,spot_light,-0.0350003,-0.005,-0.0399997,255,255,255,0.5,0.9,1,0.7,1.8,0.0260678,-0.997417,0.0669287,15,20
+1788310799331,spot_light,-0.0200005,0.03,-0.305,255,255,255,0.5,0.9,1,0.7,1.8,0.0700732,-0.147492,0.986578,15,20
