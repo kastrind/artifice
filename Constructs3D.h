@@ -402,6 +402,7 @@ typedef struct model {
 
 		uint64_t id;
 		uint64_t compoundModelId = 0;
+		// Outer-to-inner pairs of compound model ID and whether this part is its head.
 		std::vector<std::pair<uint64_t, bool>> compoundModelAncestry;
 		bool isRootModel = false; // for compound models, a root compound model is not contained by any other compound model
 		std::shared_ptr<model> rootModel = nullptr; // for compound models, points to the root compound model

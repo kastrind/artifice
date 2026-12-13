@@ -301,6 +301,7 @@ void Level::deserializeModels(std::ifstream& f, std::vector<std::shared_ptr<mode
 
 				glm::vec3 headPosition = glm::vec3(positionX, positionY, positionZ);
 				Transform transform(headPosition, glm::vec3(rotationX, rotationY, rotationZ), glm::vec3(scaleX, scaleY, scaleZ));
+				// Load nested models recursively and give their lights instance-specific IDs.
 				std::shared_ptr<CompoundModel> cm = CompoundModel::create(cfg.COMPOUND_MODELS_PATH + cfg.PATH_SEP + std::to_string(compoundModelId) + ".cmdl", &transform, modelPointsCnt, cubePointsCnt, compoundModelId);
 				cm->assignLightInstanceIds(tokens[1] == "compoundModelRoot" ? id : 0);
 				if (tokens[1] == "compoundModelRoot") { // mark the compound models root
@@ -315,6 +316,7 @@ void Level::deserializeModels(std::ifstream& f, std::vector<std::shared_ptr<mode
 				models.insert(models.end(), cm->models.begin(), cm->models.end());
 				pointLights.insert(pointLights.end(), cm->pointLights.begin(), cm->pointLights.end());
 				spotLights.insert(spotLights.end(), cm->spotLights.begin(), cm->spotLights.end());
+				// Continue vertex offsets after the models loaded by this instance.
 				modelPointsCnt = cm->modelPointsCnt;
 				cubePointsCnt = cm->cubePointsCnt;
 			}else if (tokens[0] == "model_name" && i >= 1) {

@@ -3,8 +3,10 @@
 #include "../CompoundModel.h"
 #include "../Engine3D.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
+#include <set>
 #include <thread>
 #include <glm/glm.hpp>
 
@@ -323,6 +325,134 @@ TEST(GeometryTest, TriangleContains) {
     EXPECT_TRUE(tri.contains({0.2f, 0.2f, 0.0f, 1.0f}));
     EXPECT_FALSE(tri.contains({0.6f, 0.6f, 0.0f, 1.0f}));
     EXPECT_FALSE(tri.contains({-0.1f, 0.1f, 0.0f, 1.0f}));
+}
+
+namespace {
+
+void expectFace(const std::vector<triangle>& triangles, size_t firstTriangle,
+                const std::array<glm::vec3, 4>& corners, const glm::vec3& expectedNormal,
+                float expectedTriangleArea) {
+    ASSERT_LE(firstTriangle + 2, triangles.size());
+    std::array<int, 4> occurrences{};
+    for (size_t triangleIndex = firstTriangle; triangleIndex < firstTriangle + 2; ++triangleIndex) {
+        SCOPED_TRACE(triangleIndex);
+        const triangle& faceTriangle = triangles[triangleIndex];
+        std::set<size_t> triangleCorners;
+        for (const glm::vec4& vertex : faceTriangle.p) {
+            size_t cornerIndex = 0;
+            for (; cornerIndex < corners.size(); ++cornerIndex) {
+                if (glm::length(glm::vec3(vertex) - corners[cornerIndex]) < 0.00001f) break;
+            }
+            ASSERT_LT(cornerIndex, corners.size());
+            EXPECT_FLOAT_EQ(vertex.w, 1.0f);
+            ++occurrences[cornerIndex];
+            triangleCorners.insert(cornerIndex);
+        }
+        EXPECT_EQ(triangleCorners.size(), 3u);
+        glm::vec3 edge1 = faceTriangle.p[1] - faceTriangle.p[0];
+        glm::vec3 edge2 = faceTriangle.p[2] - faceTriangle.p[0];
+        glm::vec3 crossProduct = glm::cross(edge1, edge2);
+        EXPECT_NEAR(glm::length(crossProduct), 2.0f * expectedTriangleArea, 0.00001f);
+        glm::vec3 normal = glm::normalize(crossProduct);
+        EXPECT_NEAR(normal.x, expectedNormal.x, 0.00001f);
+        EXPECT_NEAR(normal.y, expectedNormal.y, 0.00001f);
+        EXPECT_NEAR(normal.z, expectedNormal.z, 0.00001f);
+    }
+    EXPECT_EQ(std::count(occurrences.begin(), occurrences.end(), 1), 2);
+    EXPECT_EQ(std::count(occurrences.begin(), occurrences.end(), 2), 2);
+    glm::vec3 cornerSum(0.0f);
+    glm::vec3 sharedSum(0.0f);
+    for (size_t cornerIndex = 0; cornerIndex < corners.size(); ++cornerIndex) {
+        cornerSum += corners[cornerIndex];
+        if (occurrences[cornerIndex] == 2) sharedSum += corners[cornerIndex];
+    }
+    EXPECT_NEAR(glm::length(sharedSum - cornerSum * 0.5f), 0.0f, 0.00001f);
+}
+
+}
+
+TEST(GeometryTest, RectangleFacesAndNormals) {
+    rectangle rect(2.0f, 3.0f);
+    ASSERT_EQ(rect.triangles.size(), 2u);
+    expectFace(rect.triangles, 0, {{{0, 0, 0}, {2, 0, 0}, {0, 3, 0}, {2, 3, 0}}},
+               {0, 0, -1}, 3.0f);
+}
+
+TEST(GeometryTest, CuboidFacesAndNormals) {
+    cuboid box(2.0f, 3.0f, 4.0f);
+    ASSERT_EQ(box.triangles.size(), 12u);
+    expectFace(box.triangles, 0, {{{0, 0, 4}, {2, 0, 4}, {0, 3, 4}, {2, 3, 4}}}, {0, 0, 1}, 3.0f);
+    expectFace(box.triangles, 2, {{{2, 0, 0}, {2, 0, 4}, {2, 3, 0}, {2, 3, 4}}}, {1, 0, 0}, 6.0f);
+    expectFace(box.triangles, 4, {{{0, 0, 0}, {2, 0, 0}, {0, 3, 0}, {2, 3, 0}}}, {0, 0, -1}, 3.0f);
+    expectFace(box.triangles, 6, {{{0, 0, 0}, {0, 0, 4}, {0, 3, 0}, {0, 3, 4}}}, {-1, 0, 0}, 6.0f);
+    expectFace(box.triangles, 8, {{{0, 3, 0}, {2, 3, 0}, {0, 3, 4}, {2, 3, 4}}}, {0, 1, 0}, 4.0f);
+    expectFace(box.triangles, 10, {{{0, 0, 0}, {2, 0, 0}, {0, 0, 4}, {2, 0, 4}}}, {0, -1, 0}, 4.0f);
+}
+
+TEST(GeometryTest, CubeFacesAndNormals) {
+    cube box(2.0f);
+    ASSERT_EQ(box.triangles.size(), 12u);
+    expectFace(box.triangles, 0, {{{1, -1, -1}, {1, -1, 1}, {1, 1, -1}, {1, 1, 1}}}, {1, 0, 0}, 2.0f);
+    expectFace(box.triangles, 2, {{{-1, -1, -1}, {-1, -1, 1}, {-1, 1, -1}, {-1, 1, 1}}}, {-1, 0, 0}, 2.0f);
+    expectFace(box.triangles, 4, {{{-1, 1, -1}, {1, 1, -1}, {-1, 1, 1}, {1, 1, 1}}}, {0, 1, 0}, 2.0f);
+    expectFace(box.triangles, 6, {{{-1, -1, -1}, {1, -1, -1}, {-1, -1, 1}, {1, -1, 1}}}, {0, -1, 0}, 2.0f);
+    expectFace(box.triangles, 8, {{{-1, -1, -1}, {1, -1, -1}, {-1, 1, -1}, {1, 1, -1}}}, {0, 0, -1}, 2.0f);
+    expectFace(box.triangles, 10, {{{-1, -1, 1}, {1, -1, 1}, {-1, 1, 1}, {1, 1, 1}}}, {0, 0, 1}, 2.0f);
+}
+
+TEST(GeometryTest, SnapToUsesSignedDominantCameraAxis) {
+    cuboid box(2.0f, 3.0f, 4.0f);
+    auto target = std::make_shared<model>(1, 0, "", glm::vec3(10.0f, 20.0f, 30.0f), box);
+    model placed;
+    struct SnapCase {
+        glm::vec3 cameraFront;
+        glm::vec3 expectedPosition;
+    };
+    const std::array<SnapCase, 7> cases{{
+        {{1.0f, 0.2f, -0.3f}, {12.0f, 20.0f, 30.0f}},
+        {{-1.0f, 0.2f, 0.3f}, {8.0f, 20.0f, 30.0f}},
+        {{0.2f, 1.0f, -0.3f}, {10.0f, 23.0f, 30.0f}},
+        {{0.2f, -1.0f, 0.3f}, {10.0f, 17.0f, 30.0f}},
+        {{0.2f, -0.3f, 1.0f}, {10.0f, 20.0f, 34.0f}},
+        {{0.2f, 0.3f, -1.0f}, {10.0f, 20.0f, 26.0f}},
+        {{1.0f, 1.0f, 0.0f}, {10.0f, 20.0f, 30.0f}}
+    }};
+    for (const auto& testCase : cases) {
+        placed.snapTo(testCase.cameraFront, target);
+        EXPECT_FLOAT_EQ(placed.position.x, testCase.expectedPosition.x);
+        EXPECT_FLOAT_EQ(placed.position.y, testCase.expectedPosition.y);
+        EXPECT_FLOAT_EQ(placed.position.z, testCase.expectedPosition.z);
+    }
+}
+
+TEST(GeometryTest, EditorMovementUsesCameraRelativeAxes) {
+    EventController events;
+    Engine3D engine(nullptr, Camera(), 320, 240, 0.1f, 1000.0f, 90.0f, 20.0f,
+        0.1f, 0.2f, 0.0f, 5.0f, 2.0f, UserMode::EDITOR, &events);
+    Level level;
+    level.playerPosition = glm::vec3(0.0f);
+    level.playerFront = glm::vec3(1.0f, 0.0f, 0.0f);
+    engine.setLevel(&level);
+    EXPECT_NEAR(engine.getPersonRight().x, 0.0f, 0.00001f);
+    EXPECT_NEAR(engine.getPersonRight().y, 0.0f, 0.00001f);
+    EXPECT_NEAR(engine.getPersonRight().z, 1.0f, 0.00001f);
+
+    bool* keys = events.getKeysPressed();
+    keys[SupportedKeys::D] = true;
+    keys[SupportedKeys::UP_ARROW] = true;
+    ASSERT_TRUE(engine.update(0.25f));
+    EXPECT_NEAR(engine.getPersonPos().x, 0.0f, 0.00001f);
+    EXPECT_NEAR(engine.getPersonPos().y, 0.5f, 0.00001f);
+    EXPECT_NEAR(engine.getPersonPos().z, 0.5f, 0.00001f);
+
+    keys[SupportedKeys::D] = false;
+    keys[SupportedKeys::UP_ARROW] = false;
+    keys[SupportedKeys::A] = true;
+    keys[SupportedKeys::DOWN_ARROW] = true;
+    ASSERT_TRUE(engine.update(0.25f));
+    EXPECT_NEAR(engine.getPersonPos().x, 0.0f, 0.00001f);
+    EXPECT_NEAR(engine.getPersonPos().y, 0.0f, 0.00001f);
+    EXPECT_NEAR(engine.getPersonPos().z, 0.0f, 0.00001f);
 }
 
 // Test Shape generation (Rectangle)

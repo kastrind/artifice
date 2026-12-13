@@ -72,6 +72,7 @@ bool Engine3D::placeCompoundModel()
 			std::shared_ptr<CompoundModel> editingCompoundModel = CompoundModel::create(cfg.COMPOUND_MODELS_PATH + cfg.PATH_SEP + compoundModelFileNames[editingCompoundModelFileNameIndex] + ".cmdl", &transform);
 			editingCompoundModel->assignLightInstanceIds();
 			editingCompoundModelPartsCount = 0;
+			// Add shapes first; light handles are recreated with their runtime light IDs.
 			for (auto & mdl : editingCompoundModel->models) {
 				if (!mdl->isSolid && mdl->modelMesh.shape == shapetype::RECTANGLE && mdl->texture == "transparent") {
 					continue;
@@ -112,6 +113,7 @@ bool Engine3D::placeCompoundModel()
 					}
 					spotLights.push_back(sl);
 
+					// Build a handle orientation with its forward axis along the spotlight.
 					glm::vec3 upTemp = (std::abs(dir.y) > 0.99f) ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
 					glm::vec3 right = glm::normalize(glm::cross(dir, upTemp));
 					glm::vec3 up = glm::cross(right, dir);
@@ -154,7 +156,7 @@ bool Engine3D::placeCompoundModel()
 		CompoundModel::updatePlacementTransforms(ptrModelsToRender, editingCompoundModelPartsCount, position,
 			glm::vec3(editingRotationX, editingRotationY, editingRotationZ), editingScale);
 
-		// go through the vector of pointers to models to render, from the back of the vector up to editingCompoundModelPartsCount number of models, to update their transform
+		// Keep light positions and spotlight directions in sync with their handles.
 		for (size_t i = 0; i + 1 < editingCompoundModelPartsCount && i < ptrModelsToRender.size(); ++i) {
 			std::shared_ptr<model> mdl = ptrModelsToRender[ptrModelsToRender.size() - 1 - i];
 			if (!mdl->isSolid && mdl->modelMesh.shape == shapetype::RECTANGLE && mdl->texture == "transparent") {

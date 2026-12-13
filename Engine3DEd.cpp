@@ -129,6 +129,7 @@ void Engine3D::edit(float elapsedTime)
 			if (modelMode == modelmode::CREATE)
 			{
 				CompoundModel compoundModel(compoundModelId);
+				// Save the visible parts and any lights matched to their handles.
 				for (auto& mdl : ptrModelsToRender)
 				{
 					if (mdl->isInDOF && mdl->isInFOV)
@@ -185,6 +186,7 @@ void Engine3D::edit(float elapsedTime)
 					mtx.unlock();
 					return;
 				}
+				// Keep the selected asset's ID and name when overwriting its file.
 				CompoundModel compoundModel(selectedModel->second);
 				compoundModel.name = compoundModelFileNames2Names[compoundModelFileNames[editingCompoundModelFileNameIndex]];
 				for (auto& mdl : ptrModelsToRender)
@@ -305,6 +307,7 @@ void Engine3D::edit(float elapsedTime)
 				std::cout << "models to delete: " << modelsToDelete.size() << std::endl;
 				bool removedPointLight = false;
 				bool removedSpotLight = false;
+				// Remove each light along with its matching compound-model handle.
 				for (auto& mdl : modelsToDelete) {
 					if (!mdl->isSolid && mdl->modelMesh.shape == shapetype::RECTANGLE && mdl->texture == "transparent") {
 						for (auto it = pointLights.begin(); it != pointLights.end(); ++it) {

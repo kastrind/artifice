@@ -6,6 +6,7 @@ uint64_t CompoundModel::creationIndex = 0;
 void CompoundModel::updatePlacementTransforms(std::vector<std::shared_ptr<model>>& models, size_t partsCount, glm::vec3 position, glm::vec3 rotation, float scale)
 {
 	if (partsCount == 0 || partsCount > models.size()) return;
+	// The placed parts are at the end of the list, with their head first.
 	auto head = models[models.size() - partsCount];
 	head->position = position;
 	head->rotate(rotation.x, rotation.y, rotation.z);
@@ -22,6 +23,7 @@ void CompoundModel::updatePlacementTransforms(std::vector<std::shared_ptr<model>
 
 void CompoundModel::assignLightInstanceIds(uint64_t rootModelId)
 {
+	// Give each light and its handle the same ID, distinct from other instances.
 	for (PointLight& pointLight : pointLights)
 	{
 		uint64_t instanceId = Utility::nextTimestampId();
@@ -82,12 +84,15 @@ void CompoundModel::save(std::string modelPath)
 		{
 			model& m = *ptrModel;
 
+			// Save each nested model once, using its head as the reference.
 			uint64_t referencedModelId = 0;
 			if (!m.compoundModelAncestry.empty())
 			{
+				// Skip the outer entry when it is the model being saved.
 				size_t index = m.compoundModelAncestry[0].first == id ? 1 : 0;
 				if (index < m.compoundModelAncestry.size())
 				{
+					// Only the nested model's head writes a reference to its file.
 					if (!m.compoundModelAncestry[index].second) continue;
 					referencedModelId = m.compoundModelAncestry[index].first;
 				}
@@ -152,7 +157,7 @@ void CompoundModel::save(std::string modelPath)
 		f << "# id point_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic" << std::endl;
 		for (PointLight& pl : pointLights)
 		{
-			// point lights without id are ignored, like the unlit one which is added if no point lights exist
+			// Skip dummy lights and lights saved by a nested model.
 			if (pl.id == 0 || (pl.compoundModelId != 0 && pl.compoundModelId != id)) {
 				continue;
 			}
@@ -161,7 +166,7 @@ void CompoundModel::save(std::string modelPath)
 		f << "# id spot_light positionX positionY positionZ colorR colorG colorB diffuseIntensity specularIntensity constant linear quadratic dirX dirY dirZ cutoff outerCutoff" << std::endl;
 		for (SpotLight& sl : spotLights)
 		{
-			// spot lights without id are ignored, like the unlit one which is added if no spot lights exist
+			// Skip dummy lights and lights saved by a nested model.
 			if (sl.id == 0 || (sl.compoundModelId != 0 && sl.compoundModelId != id)) {
 				continue;
 			}
@@ -192,6 +197,7 @@ void CompoundModel::load(std::string modelPath, Transform* transform)
 	id = tempLevel.meta.compoundModelId;
 	name = tempLevel.meta.compoundModelName;
 	std::cout << "loaded compoundmodelid: " << id << std::endl;
+	// Prepend this model's ID and mark its first part as its head.
 	for (size_t index = 0; index < models.size(); ++index)
 	{
 		models[index]->compoundModelAncestry.insert(models[index]->compoundModelAncestry.begin(), std::make_pair(id, index == 0));
@@ -210,9 +216,12 @@ void CompoundModel::load(std::string modelPath, Transform* transform)
 	}
 	if (models.size() > 1)
 	{
+		// Apply the parent transform while retaining nested parts' ownership.
 		for (size_t i = 1; i < models.size(); ++i)
 		{
+			// Direct parts inherit this ID; nested parts keep their own.
 			if (models[i]->compoundModelAncestry.size() == 1) models[i]->compoundModelId = id;
+			// Link direct parts and nested heads to this model's head.
 			if (models[i]->compoundModelAncestry.size() == 1 || models[i]->compoundModelAncestry[1].second) models[i]->headModel = models[0];
 			models[i]->localOffset = models[i]->position;
 			models[i]->modelMatrix = models[0]->modelMatrix * glm::translate(glm::mat4(1.0f), models[i]->localOffset) * models[i]->rotationMatrix;
@@ -282,6 +291,7 @@ std::shared_ptr<CompoundModel> CompoundModel::create(std::string modelPath, Tran
 	}
 
 	compModel.load(modelPath, transform);
+	// Only the outermost creation marks the root of the loaded hierarchy.
 	if (creationIndex == 1)
 	{
 		if (compModel.models.size() > 0)
