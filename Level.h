@@ -57,9 +57,9 @@ class Level
 
 		metadata meta;
 
-		void save(std::string levelPath = "");
+		bool save(std::string levelPath = "");
 
-		void load(std::string levelPath);
+		bool load(std::string levelPath);
 
 		void deserializeModels(std::ifstream& f, std::vector<std::shared_ptr<model>>& models);
 

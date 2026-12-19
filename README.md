@@ -1,8 +1,16 @@
 # Artifice Engine v.0.0.2
 
-## Compound Model Names
+## Editor WebUI
 
-Set the optional name in a compound model's `.cmdl` file with `model_name,Reading lamp`. Add this line to older files if it is missing. The editor displays the name when scrolling through models; unnamed models display their filename. Re-enter model placement mode to refresh names after editing files.
+In editor mode, open the URL printed at startup. Each engine window shows its WebUI port in its title; if port 8080 is occupied, the next available port is used.
+
+The Level controls create, load, and save levels. Enter a name for Save As; Save on a new level also uses that name. Save As does not overwrite an existing level.
+
+The Shape panel shows the focused shape, including shapes inside compound models. Its position controls edit focused free shapes; compound-owned shapes are read-only. In model placement mode, the Compound Model selector follows the immediate compound containing the focused shape.
+
+The Model controls create or load a compound model in a separate workspace, clearing the current scene. The model selector displays asset names, or filenames when no name is available. Edit the model's free shapes and the position, scale, and rotation of its immediate submodel references; referenced geometry and deeper submodels remain read-only. Enter a name for Save As; Save on a new model also uses that name. Saving a model returns to the last loaded or saved level, preserving its unsaved in-memory edits. If there is no such level, the model remains open. A model must contain at least one shape to save.
+
+Save refuses to overwrite a loaded level or model that changed on disk; reload it or use Save As. Levels containing legacy per-instance shape overrides are rejected rather than silently losing those edits. Light counts are compiled into the lighting shader at startup, so changing workspaces with different light counts may require restarting the engine for correct lighting.
 
 See [COMPOUND_MODELS.md](COMPOUND_MODELS.md) for the file format and model workflow.
 

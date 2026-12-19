@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <cstdint>
@@ -41,16 +42,21 @@ class CompoundModel
 		std::vector<PointLight> pointLights;
 
 		std::vector<SpotLight> spotLights;
+		bool preserveReferenceScale = false;
 
 		void load(std::string modelPath, Transform* transform);
 
 		static std::shared_ptr<CompoundModel> create(std::string modelPath, Transform* transform, uint64_t modelPointsCntOffset = 0.0f, uint64_t cubePointsCntOffset = 0.0f, uint64_t id=0);
 
-		void save(std::string modelPath = "");
+		bool save(std::string modelPath = "");
 
 		void assignLightInstanceIds(uint64_t rootModelId = 0);
+		bool makeEditingScene(Level& scene, std::string& error);
+		static bool updateReferenceTransform(std::vector<std::shared_ptr<model>>& models, std::vector<PointLight>& pointLights, std::vector<SpotLight>& spotLights, const std::shared_ptr<model>& reference, glm::vec3 position, glm::vec3 rotation, glm::vec3 scale);
+		static bool updateInstanceTransform(std::vector<std::shared_ptr<model>>& models, std::vector<PointLight>& pointLights, std::vector<SpotLight>& spotLights, const std::shared_ptr<model>& root, glm::vec3 position, glm::vec3 rotation, glm::vec3 scale);
 
-		static void updatePlacementTransforms(std::vector<std::shared_ptr<model>>& models, size_t partsCount, glm::vec3 position, glm::vec3 rotation, float scale);
+		static void updatePlacementTransforms(std::vector<std::shared_ptr<model>>& models, size_t partsCount, std::vector<PointLight>& pointLights, std::vector<SpotLight>& spotLights, glm::vec3 position, glm::vec3 rotation, float scale);
+		static void relinkCopiedParts(const std::map<const model*, std::shared_ptr<model>>& copies);
 
 	private:
 

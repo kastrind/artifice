@@ -30,6 +30,8 @@ int main( int argc, char* args[] )
 										cfg.KEY_NEXT, cfg.KEY_PREVIOUS,
 										cfg.KEY_JUMP);
 
+		eventController.setMouseLookEnabled(SDL_GetRelativeMouseMode() == SDL_TRUE);
+
 		//create a default camera object
 		Camera camera;
 		//camera.offset = glm::vec3(0.0f, 0.5f, -0.8f);
@@ -46,8 +48,27 @@ int main( int argc, char* args[] )
 												cfg.USER_MODE, &eventController);
 
 		Level level;
-		level.load(cfg.LEVELS_PATH + cfg.PATH_SEP + "level0.lvl");
+		if (!level.load(cfg.LEVELS_PATH + cfg.PATH_SEP + "level0.lvl")) {
+			printf("Starting with an untitled level; the default level was not changed.\n");
+			level = Level();
+		}
 		artificeEngine->setLevel(&level);
+
+		EditorWebServer editorWebServer(8080, cfg.ASSETS_PATH, cfg.LEVELS_PATH, cfg.COMPOUND_MODELS_PATH);
+		if (cfg.USER_MODE == UserMode::EDITOR)
+		{
+			if (editorWebServer.start())
+			{
+				artificeEngine->setEditorWebServer(&editorWebServer);
+				printf("Editor WebUI: http://localhost:%u/editor\n", editorWebServer.getPort());
+				std::string title = cfg.NAME + " " + cfg.VERSION + " | Editor WebUI :" + std::to_string(editorWebServer.getPort());
+				SDL_SetWindowTitle(gWindow, title.c_str());
+			}
+			else
+			{
+				printf("Unable to start Editor WebUI on ports 8080-8111.\n");
+			}
+		}
 
 		//start the 3D engine
 		printf( "Starting engine thread...\n" );
@@ -80,7 +101,8 @@ int main( int argc, char* args[] )
 				{
 					quit = true;
 					artificeEngine->isActive = false;
-				}else if (e.key.keysym.sym == SDLK_ESCAPE && SDL_GetWindowMouseGrab(gWindow) == SDL_TRUE) {
+				}else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE && SDL_GetWindowMouseGrab(gWindow) == SDL_TRUE) {
+					eventController.setMouseLookEnabled(false);
 					//free mouse cursor from the window and reveal it
 					SDL_SetWindowMouseGrab(gWindow, SDL_FALSE);
 					SDL_SetWindowMouseRect(gWindow, NULL);
@@ -90,6 +112,7 @@ int main( int argc, char* args[] )
 					SDL_SetWindowMouseGrab(gWindow, SDL_TRUE);
 					SDL_SetWindowMouseRect(gWindow, windowRect);
 					SDL_SetRelativeMouseMode(SDL_TRUE);
+					eventController.setMouseLookEnabled(SDL_GetRelativeMouseMode() == SDL_TRUE);
 				}
 				//user presses or releases a key
 				else if( e.type == SDL_KEYDOWN || e.type == SDL_KEYUP || e.type == SDL_MOUSEMOTION || e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP  || e.type == SDL_MOUSEWHEEL)
@@ -118,6 +141,7 @@ int main( int argc, char* args[] )
 		SDL_StopTextInput();
 
 		artificeEngine->stopEngine(engineThread);
+		editorWebServer.stop();
 
 	}
 

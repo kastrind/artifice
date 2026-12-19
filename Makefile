@@ -3,8 +3,8 @@
 IMGUI_SRCS = imgui/imgui.cpp imgui/imgui_impl_sdl2.cpp imgui/imgui_impl_opengl3.cpp imgui/imgui_tables.cpp imgui/imgui_widgets.cpp imgui/imgui_draw.cpp imgui/imgui_stdlib.cpp imgui/imgui_demo.cpp
 IMGUI_OBJS = imgui.o imgui_impl_sdl2.o imgui_impl_opengl3.o  imgui_tables.o imgui_widgets.o imgui_draw.o imgui_stdlib.o imgui_demo.o
 
-SRCS = main.cpp Initiator.cpp Level.cpp CompoundModel.cpp ShaderProgram.cpp ArtificeShaderProgram.cpp EventController.cpp Engine3D.cpp Engine3DEd.cpp Engine3DEdModel.cpp #$(IMGUI_SRCS)
-OBJS = main.o Initiator.o Level.o CompoundModel.o ShaderProgram.o ArtificeShaderProgram.o EventController.o Engine3D.o Engine3DEd.o Engine3DEdModel.o #$(IMGUI_OBJS)
+SRCS = main.cpp Initiator.cpp Level.cpp CompoundModel.cpp ShaderProgram.cpp ArtificeShaderProgram.cpp EventController.cpp EditorWebServer.cpp Engine3D.cpp Engine3DEd.cpp Engine3DEdModel.cpp #$(IMGUI_SRCS)
+OBJS = main.o Initiator.o Level.o CompoundModel.o ShaderProgram.o ArtificeShaderProgram.o EventController.o EditorWebServer.o Engine3D.o Engine3DEd.o Engine3DEdModel.o #$(IMGUI_OBJS)
 
 #CC specifies which compiler we're using
 CC = g++
@@ -46,7 +46,7 @@ OBJ_NAME = artifice
 all : $(SRCS)
 	$(CC) $(SRCS) $(INCLUDE_PATHS) $(LIBRARY_PATHS) $(COMPILER_FLAGS) $(LINKER_FLAGS) -o $(OBJ_NAME)
 
-TEST_SRCS = tests/test_main.cpp tests/geometry_tests.cpp tests/lighting_tests.cpp Level.cpp CompoundModel.cpp ShaderProgram.cpp ArtificeShaderProgram.cpp EventController.cpp Engine3D.cpp Engine3DEd.cpp Engine3DEdModel.cpp
+TEST_SRCS = tests/test_main.cpp tests/geometry_tests.cpp tests/lighting_tests.cpp Level.cpp CompoundModel.cpp ShaderProgram.cpp ArtificeShaderProgram.cpp EventController.cpp EditorWebServer.cpp Engine3D.cpp Engine3DEd.cpp Engine3DEdModel.cpp
 TEST_OBJ_NAME = artifice_tests
 TEST_LINKER_FLAGS = $(LINKER_FLAGS) -lgtest -lgtest_main -lpthread
 
@@ -78,6 +78,9 @@ shader :
 event :
 	$(CC) -c EventController.cpp $(COMPILER_FLAGS)
 
+editorwebserver :
+	$(CC) -c EditorWebServer.cpp $(COMPILER_FLAGS)
+
 engine :
 	$(CC) -c Engine3D.cpp Engine3DEd.cpp Engine3DEdModel.cpp $(COMPILER_FLAGS)
 
@@ -85,7 +88,7 @@ clean :
 	rm *.o *.exe artifice || true
 
 #objs : clean gui main init level model shader event engine
-objs : clean main init level model shader event engine
+objs : clean main init level model shader event editorwebserver engine
 
 build : objs link
 

@@ -7,11 +7,14 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
+#include <limits>
 #include <vector>
 #include <iostream>
 #include <memory>
 #include <cstdint>
 #include <utility>
+#include <array>
+#include <algorithm>
 
 
 typedef enum axis {
@@ -32,8 +35,49 @@ typedef enum orientation {
 typedef enum shapetype {
 	RECTANGLE,
 	CUBOID,
-	CUBE
+	CUBE,
+	PYRAMID,
+	ISOSCELES_TRIANGLE,
+	EQUILATERAL_TRIANGLE,
+	TRIANGULAR_PRISM,
+	CIRCLE,
+	CYLINDER
 } shapetype;
+
+enum class textureface { FRONT, BACK, TOP, BOTTOM, LEFT, RIGHT, SHAFT, COUNT };
+
+struct FaceMaterialIds {
+	GLuint texture = 0;
+	GLuint lightmap = 0;
+	GLuint normalmap = 0;
+	GLuint displacementmap = 0;
+};
+
+inline textureface triangleTextureFace(shapetype type, std::size_t index)
+{
+	using face = textureface;
+	switch (type)
+	{
+		case CUBE: {
+			const face faces[] = {face::RIGHT, face::LEFT, face::TOP, face::BOTTOM, face::BACK, face::FRONT};
+			return index < 12 ? faces[index / 2] : face::FRONT;
+		}
+		case CUBOID: {
+			const face faces[] = {face::FRONT, face::RIGHT, face::BACK, face::LEFT, face::TOP, face::BOTTOM};
+			return index < 12 ? faces[index / 2] : face::FRONT;
+		}
+		case PYRAMID: {
+			const face faces[] = {face::BOTTOM, face::BOTTOM, face::FRONT, face::RIGHT, face::BACK, face::LEFT};
+			return index < 6 ? faces[index] : face::FRONT;
+		}
+		case TRIANGULAR_PRISM: {
+			const face faces[] = {face::FRONT, face::BACK, face::LEFT, face::LEFT, face::RIGHT, face::RIGHT, face::BOTTOM, face::BOTTOM};
+			return index < 8 ? faces[index] : face::FRONT;
+		}
+		case CYLINDER: return index < 32 ? face::BACK : index < 64 ? face::FRONT : face::SHAFT;
+		default: return face::FRONT;
+	}
+}
 
 typedef struct matrix
 {
@@ -376,9 +420,237 @@ typedef struct cube : public shape
 			front1.calcTangent(); front2.calcTangent();
 			triangles.push_back(front1);
 			triangles.push_back(front2);
+			for (std::size_t index : {0u, 1u, 2u, 3u, 4u, 5u, 8u, 9u, 10u, 11u}) {
+				for (auto& texcoord : triangles[index].t) texcoord.y = 1.0f - texcoord.y;
+				triangles[index].calcTangent();
+			}
 		}
 
 } cube;
+
+
+typedef struct pyramid : public shape
+{
+	public:
+
+		float w; float h; float d;
+
+		pyramid(float width, float height, float depth, float thetaRotationX = 0.0f, float thetaRotationY = 0.0f, float thetaRotationZ = 0.0f)
+		: w(width), h(height), d(depth), shape(thetaRotationX, thetaRotationY, thetaRotationZ)
+		{
+			toTriangles();
+			type = shapetype::PYRAMID;
+		}
+
+	private:
+
+		inline void toTriangles() override
+		{
+			float halfWidth = w / 2.0f;
+			float halfHeight = h / 2.0f;
+			float halfDepth = d / 2.0f;
+			glm::vec4 southWest = {p.x - halfWidth, p.y - halfHeight, p.z + halfDepth, 1.0f};
+			glm::vec4 southEast = {p.x + halfWidth, p.y - halfHeight, p.z + halfDepth, 1.0f};
+			glm::vec4 northEast = {p.x + halfWidth, p.y - halfHeight, p.z - halfDepth, 1.0f};
+			glm::vec4 northWest = {p.x - halfWidth, p.y - halfHeight, p.z - halfDepth, 1.0f};
+			glm::vec4 apex = {p.x, p.y + halfHeight, p.z, 1.0f};
+
+			triangle base1{southWest, northWest, southEast, {{0, 0, 1}, {0, 1, 1}, {1, 0, 1}}};
+			triangle base2{southEast, northWest, northEast, {{1, 0, 1}, {0, 1, 1}, {1, 1, 1}}};
+			triangle south{southWest, southEast, apex, {{0, 1, 1}, {1, 1, 1}, {0.5f, 0, 1}}};
+			triangle east{southEast, northEast, apex, {{0, 1, 1}, {1, 1, 1}, {0.5f, 0, 1}}};
+			triangle north{northEast, northWest, apex, {{0, 1, 1}, {1, 1, 1}, {0.5f, 0, 1}}};
+			triangle west{northWest, southWest, apex, {{0, 1, 1}, {1, 1, 1}, {0.5f, 0, 1}}};
+			base1.calcTangent(); base2.calcTangent(); south.calcTangent(); east.calcTangent(); north.calcTangent(); west.calcTangent();
+			triangles = {base1, base2, south, east, north, west};
+		}
+
+} pyramid;
+
+
+typedef struct isoscelesTriangle : public shape
+{
+	public:
+
+		float baseWidth;
+		float altitude;
+
+		isoscelesTriangle(float base, float height, float thetaRotationX = 0.0f, float thetaRotationY = 0.0f, float thetaRotationZ = 0.0f)
+		: baseWidth(base), altitude(height), shape(thetaRotationX, thetaRotationY, thetaRotationZ)
+		{
+			toTriangles();
+			type = shapetype::ISOSCELES_TRIANGLE;
+		}
+
+	private:
+
+		inline void toTriangles() override
+		{
+			triangle face{
+				glm::vec4(p.x, p.y, p.z, 1.0f),
+				glm::vec4(p.x + baseWidth, p.y, p.z, 1.0f),
+				glm::vec4(p.x + baseWidth / 2.0f, p.y + altitude, p.z, 1.0f)
+			};
+			face.t[0] = {0.0f, 1.0f, 1.0f};
+			face.t[1] = {1.0f, 1.0f, 1.0f};
+			face.t[2] = {0.5f, 0.0f, 1.0f};
+			face.calcTangent();
+			triangles = {face};
+		}
+
+} isoscelesTriangle;
+
+
+typedef struct equilateralTriangle : public isoscelesTriangle
+{
+	public:
+
+		equilateralTriangle(float side, float thetaRotationX = 0.0f, float thetaRotationY = 0.0f, float thetaRotationZ = 0.0f)
+		: isoscelesTriangle(side, side * std::sqrt(3.0f) / 2.0f, thetaRotationX, thetaRotationY, thetaRotationZ)
+	{
+		type = shapetype::EQUILATERAL_TRIANGLE;
+	}
+
+} equilateralTriangle;
+
+
+typedef struct triangularPrism : public shape
+{
+	public:
+
+		float w;
+		float h;
+		float d;
+
+		triangularPrism(float width, float height, float depth, float thetaRotationX = 0.0f, float thetaRotationY = 0.0f, float thetaRotationZ = 0.0f)
+		: w(width), h(height), d(depth), shape(thetaRotationX, thetaRotationY, thetaRotationZ)
+		{
+			toTriangles();
+			type = shapetype::TRIANGULAR_PRISM;
+		}
+
+	private:
+
+		inline void toTriangles() override
+		{
+			glm::vec4 frontLeft = {p.x, p.y, p.z + d, 1.0f};
+			glm::vec4 frontRight = {p.x + w, p.y, p.z + d, 1.0f};
+			glm::vec4 frontApex = {p.x + w / 2.0f, p.y + h, p.z + d, 1.0f};
+			glm::vec4 backLeft = {p.x, p.y, p.z, 1.0f};
+			glm::vec4 backRight = {p.x + w, p.y, p.z, 1.0f};
+			glm::vec4 backApex = {p.x + w / 2.0f, p.y + h, p.z, 1.0f};
+
+			triangle front1{frontLeft, frontRight, frontApex, {{0, 1, 1}, {1, 1, 1}, {0.5f, 0, 1}}};
+			triangle back1{backRight, backLeft, backApex, {{1, 1, 1}, {0, 1, 1}, {0.5f, 0, 1}}};
+			triangle left1{frontLeft, backApex, backLeft, {{0, 1, 1}, {1, 0, 1}, {1, 1, 1}}};
+			triangle left2{frontLeft, frontApex, backApex, {{0, 1, 1}, {0, 0, 1}, {1, 0, 1}}};
+			triangle right1{frontRight, backApex, frontApex, {{0, 1, 1}, {1, 0, 1}, {0, 0, 1}}};
+			triangle right2{frontRight, backRight, backApex, {{0, 1, 1}, {1, 1, 1}, {1, 0, 1}}};
+			triangle bottom1{frontLeft, backRight, frontRight, {{0, 0, 1}, {1, 1, 1}, {1, 0, 1}}};
+			triangle bottom2{frontLeft, backLeft, backRight, {{0, 0, 1}, {0, 1, 1}, {1, 1, 1}}};
+
+			front1.calcTangent(); back1.calcTangent(); left1.calcTangent(); left2.calcTangent();
+			right1.calcTangent(); right2.calcTangent(); bottom1.calcTangent(); bottom2.calcTangent();
+			triangles = {front1, back1, left1, left2, right1, right2, bottom1, bottom2};
+		}
+
+} triangularPrism;
+
+
+typedef struct circle : public shape
+{
+	public:
+
+		static constexpr unsigned int SIDES = 32;
+		float radius;
+
+		circle(float radius, float thetaRotationX = 0.0f, float thetaRotationY = 0.0f, float thetaRotationZ = 0.0f)
+		: radius(radius), shape(thetaRotationX, thetaRotationY, thetaRotationZ)
+		{
+			toTriangles();
+			type = shapetype::CIRCLE;
+		}
+
+	private:
+
+		inline void toTriangles() override
+		{
+			const float pi = std::acos(-1.0f);
+			for (unsigned int side = 0; side < SIDES; ++side)
+			{
+				float angle1 = 2.0f * pi * side / SIDES;
+				float angle2 = 2.0f * pi * (side + 1) / SIDES;
+				glm::vec4 center = glm::vec4(p.x, p.y, p.z, 1.0f);
+				glm::vec4 edge1 = glm::vec4(p.x + radius * std::cos(angle1), p.y + radius * std::sin(angle1), p.z, 1.0f);
+				glm::vec4 edge2 = glm::vec4(p.x + radius * std::cos(angle2), p.y + radius * std::sin(angle2), p.z, 1.0f);
+
+				triangle face{center, edge1, edge2, {
+					{0.5f, 0.5f, 1.0f},
+					{0.5f + 0.5f * std::cos(angle1), 0.5f - 0.5f * std::sin(angle1), 1.0f},
+					{0.5f + 0.5f * std::cos(angle2), 0.5f - 0.5f * std::sin(angle2), 1.0f}
+				}};
+				face.calcTangent();
+				triangles.push_back(face);
+			}
+		}
+
+} circle;
+
+
+typedef struct cylinder : public shape
+{
+	public:
+
+		static constexpr unsigned int SIDES = 32;
+		float radius;
+		float height;
+
+		cylinder(float radius, float height, float thetaRotationX = 0.0f, float thetaRotationY = 0.0f, float thetaRotationZ = 0.0f)
+		: radius(radius), height(height), shape(thetaRotationX, thetaRotationY, thetaRotationZ)
+		{
+			toTriangles();
+			type = shapetype::CYLINDER;
+		}
+
+	private:
+
+		inline void toTriangles() override
+		{
+			const float pi = std::acos(-1.0f);
+			std::vector<triangle> bottomFaces;
+			std::vector<triangle> topFaces;
+			std::vector<triangle> sideFaces;
+			for (unsigned int side = 0; side < SIDES; ++side)
+			{
+				float angle1 = 2.0f * pi * side / SIDES;
+				float angle2 = 2.0f * pi * (side + 1) / SIDES;
+				glm::vec4 bottomCenter = glm::vec4(p.x, p.y, p.z, 1.0f);
+				glm::vec4 topCenter = glm::vec4(p.x, p.y, p.z + height, 1.0f);
+				glm::vec4 bottom1 = glm::vec4(p.x + radius * std::cos(angle1), p.y + radius * std::sin(angle1), p.z, 1.0f);
+				glm::vec4 bottom2 = glm::vec4(p.x + radius * std::cos(angle2), p.y + radius * std::sin(angle2), p.z, 1.0f);
+				glm::vec4 top1 = glm::vec4(p.x + radius * std::cos(angle1), p.y + radius * std::sin(angle1), p.z + height, 1.0f);
+				glm::vec4 top2 = glm::vec4(p.x + radius * std::cos(angle2), p.y + radius * std::sin(angle2), p.z + height, 1.0f);
+
+				triangle bottomFace{bottomCenter, bottom2, bottom1, {{0.5f, 0.5f, 1}, {0.5f + 0.5f * std::cos(angle2), 0.5f - 0.5f * std::sin(angle2), 1}, {0.5f + 0.5f * std::cos(angle1), 0.5f - 0.5f * std::sin(angle1), 1}}};
+				triangle topFace{topCenter, top1, top2, {{0.5f, 0.5f, 1}, {0.5f + 0.5f * std::cos(angle1), 0.5f - 0.5f * std::sin(angle1), 1}, {0.5f + 0.5f * std::cos(angle2), 0.5f - 0.5f * std::sin(angle2), 1}}};
+				float u1 = (float)side / SIDES;
+				float u2 = (float)(side + 1) / SIDES;
+				triangle side1{bottom1, bottom2, top2, {{u1, 1, 1}, {u2, 1, 1}, {u2, 0, 1}}};
+				triangle side2{bottom1, top2, top1, {{u1, 1, 1}, {u2, 0, 1}, {u1, 0, 1}}};
+
+				bottomFace.calcTangent(); topFace.calcTangent(); side1.calcTangent(); side2.calcTangent();
+				bottomFaces.push_back(bottomFace);
+				topFaces.push_back(topFace);
+				sideFaces.push_back(side1);
+				sideFaces.push_back(side2);
+			}
+			triangles.reserve(bottomFaces.size() + topFaces.size() + sideFaces.size());
+			triangles.insert(triangles.end(), bottomFaces.begin(), bottomFaces.end());
+			triangles.insert(triangles.end(), topFaces.begin(), topFaces.end());
+			triangles.insert(triangles.end(), sideFaces.begin(), sideFaces.end());
+		}
+
+} cylinder;
 
 
 typedef struct mesh
@@ -404,12 +676,19 @@ typedef struct model {
 		uint64_t compoundModelId = 0;
 		// Outer-to-inner pairs of compound model ID and whether this part is its head.
 		std::vector<std::pair<uint64_t, bool>> compoundModelAncestry;
+		std::vector<glm::vec3> compoundReferenceScales;
+		std::vector<glm::vec3> compoundReferenceRotations;
+		std::vector<glm::vec3> compoundReferencePositions;
+		bool readOnlyModelReference = false;
 		bool isRootModel = false; // for compound models, a root compound model is not contained by any other compound model
 		std::shared_ptr<model> rootModel = nullptr; // for compound models, points to the root compound model
 		bool isHeadModel = false; // for compound models, a head model is the first model contained
 		std::shared_ptr<model> headModel = nullptr; // for compound models, points to the head model
 		uint64_t sn;
 		std::string texture;
+		std::string cylinderFrontTexture;
+		std::string cylinderBackTexture;
+		std::array<std::string, static_cast<std::size_t>(textureface::COUNT)> faceTextures;
 		glm::vec3 position;
 		glm::vec3 localOffset = glm::vec3(0.0f, 0.0f, 0.0f);
 		bool isSolid = true;
@@ -425,7 +704,10 @@ typedef struct model {
 		boundingbox bbox;
 		glm::mat4 modelMatrix = glm::mat4(1.0f);
 		glm::mat4 rotationMatrix = glm::mat4(1.0f);
+		glm::mat4 compoundLocalMatrix = glm::mat4(1.0f);
+		bool hasCompoundLocalMatrix = false;
 		glm::vec3 headModelScale = glm::vec3(1.0f);
+		glm::mat4 headShapeRotation = glm::mat4(1.0f);
 
 		unsigned short frameIndex = 0;
 		unsigned short frameRows = 1;
@@ -448,16 +730,18 @@ typedef struct model {
 		: id(id), sn(sn), texture(texture), position(position), modelMesh(modelMesh), isSolid(isSolid) {}
 
 		model(uint64_t id, uint64_t sn, std::string texture, glm::vec3 position, shape& shape, bool isSolid = true)
-		: id(id), sn(sn), texture(texture), position(position), isSolid(isSolid)
+		: id(id), sn(sn), texture(texture), cylinderFrontTexture(texture), cylinderBackTexture(texture), position(position), isSolid(isSolid)
 		{
 			modelMesh.tris = shape.triangles;
 			modelMesh.shape = shape.type;
 			rotationMatrix = shape.rotationMatrix;
 		}
 
-		virtual void render(ArtificeShaderProgram* geometryShader, GLuint gVAO, GLuint gIBO, GLuint textureId, GLuint lightmapId, GLuint normalmapId, GLuint displacementmapId)
+		virtual void render(ArtificeShaderProgram* geometryShader, GLuint gVAO, GLuint gIBO, GLuint textureId, GLuint lightmapId, GLuint normalmapId, GLuint displacementmapId,
+			GLuint cylinderFrontTextureId = 0, GLuint cylinderBackTextureId = 0,
+			const std::array<FaceMaterialIds, static_cast<std::size_t>(textureface::COUNT)>* faceMaterials = nullptr)
 		{
-			if (modelMesh.shape == shapetype::RECTANGLE && glIsEnabled(GL_CULL_FACE)) {
+			if ((modelMesh.shape == shapetype::RECTANGLE || modelMesh.shape == shapetype::ISOSCELES_TRIANGLE || modelMesh.shape == shapetype::EQUILATERAL_TRIANGLE || modelMesh.shape == shapetype::CIRCLE) && glIsEnabled(GL_CULL_FACE)) {
 				glDisable(GL_CULL_FACE);
 			}
 			// std::cout << "rendering model" << std::endl;
@@ -486,13 +770,50 @@ typedef struct model {
 			geometryShader->setInt("frameRows", this->frameRows);
 			geometryShader->setInt("frameCols", this->frameCols);
 
-			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gIBO);
 			glBindVertexArray(gVAO);
-			glDrawElements(GL_TRIANGLES, this->modelMesh.tris.size() * 3, GL_UNSIGNED_INT, (void*)(( this->sn ) * sizeof(GL_UNSIGNED_INT)));
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gIBO);
+			if (faceMaterials != nullptr)
+			{
+				for (std::size_t first = 0; first < modelMesh.tris.size(); )
+				{
+					textureface face = triangleTextureFace(modelMesh.shape, first);
+					std::size_t end = first + 1;
+					while (end < modelMesh.tris.size() && triangleTextureFace(modelMesh.shape, end) == face) ++end;
+					const FaceMaterialIds& material = (*faceMaterials)[static_cast<std::size_t>(face)];
+					if (modelMesh.shape == shapetype::CUBE && material.texture == 0) { first = end; continue; }
+					geometryShader->setBool("material.existsLightmap", material.lightmap > 0);
+					geometryShader->setBool("material.existsNormalmap", material.normalmap > 0);
+					geometryShader->setBool("material.existsDisplacementmap", material.displacementmap > 0);
+					glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, material.texture);
+					glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, material.lightmap);
+					glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, material.normalmap);
+					glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, material.displacementmap);
+					glDrawElements(GL_TRIANGLES, (end - first) * 3, GL_UNSIGNED_INT, (void*)((this->sn + first * 3) * sizeof(GL_UNSIGNED_INT)));
+					first = end;
+				}
+			}
+			else if (modelMesh.shape == shapetype::CYLINDER)
+			{
+				glActiveTexture(GL_TEXTURE0);
+				glBindTexture(GL_TEXTURE_2D, cylinderBackTextureId);
+				glDrawElements(GL_TRIANGLES, 32 * 3, GL_UNSIGNED_INT, (void*)((this->sn) * sizeof(GL_UNSIGNED_INT)));
+				glBindTexture(GL_TEXTURE_2D, cylinderFrontTextureId);
+				glDrawElements(GL_TRIANGLES, 32 * 3, GL_UNSIGNED_INT, (void*)((this->sn + 32 * 3) * sizeof(GL_UNSIGNED_INT)));
+				glBindTexture(GL_TEXTURE_2D, textureId);
+				glDrawElements(GL_TRIANGLES, 64 * 3, GL_UNSIGNED_INT, (void*)((this->sn + 64 * 3) * sizeof(GL_UNSIGNED_INT)));
+			}
+			else
+			{
+				glDrawElements(GL_TRIANGLES, this->modelMesh.tris.size() * 3, GL_UNSIGNED_INT, (void*)(( this->sn ) * sizeof(GL_UNSIGNED_INT)));
+			}
 			glBindVertexArray(0);
-			if (modelMesh.shape == shapetype::RECTANGLE && !glIsEnabled(GL_CULL_FACE)) {
+			if ((modelMesh.shape == shapetype::RECTANGLE || modelMesh.shape == shapetype::ISOSCELES_TRIANGLE || modelMesh.shape == shapetype::EQUILATERAL_TRIANGLE || modelMesh.shape == shapetype::CIRCLE) && !glIsEnabled(GL_CULL_FACE)) {
 				glEnable(GL_CULL_FACE);
 			}
+		}
+
+		bool hasFaceTextures() const {
+			return std::any_of(faceTextures.begin(), faceTextures.end(), [](const std::string& value) { return !value.empty(); });
 		}
 
 		void rotate(float thetaRotationX, float thetaRotationY, float thetaRotationZ) {
@@ -509,11 +830,46 @@ typedef struct model {
 			}else if (modelMesh.shape == shapetype::CUBOID) {
 				cuboid cuboid(width, height, depth, 0.0f, 0.0f, 0.0f);
 				modelMesh.tris = cuboid.triangles;
+			}else if (modelMesh.shape == shapetype::PYRAMID) {
+				pyramid pyramid(width, height, depth, 0.0f, 0.0f, 0.0f);
+				modelMesh.tris = pyramid.triangles;
+			}else if (modelMesh.shape == shapetype::ISOSCELES_TRIANGLE) {
+				isoscelesTriangle triangle(width, height, 0.0f, 0.0f, 0.0f);
+				modelMesh.tris = triangle.triangles;
+			}else if (modelMesh.shape == shapetype::EQUILATERAL_TRIANGLE) {
+				equilateralTriangle triangle(width, 0.0f, 0.0f, 0.0f);
+				modelMesh.tris = triangle.triangles;
+			}else if (modelMesh.shape == shapetype::TRIANGULAR_PRISM) {
+				triangularPrism prism(width, height, depth, 0.0f, 0.0f, 0.0f);
+				modelMesh.tris = prism.triangles;
+			}else if (modelMesh.shape == shapetype::CIRCLE) {
+				circle circle(width * 0.5f, 0.0f, 0.0f, 0.0f);
+				modelMesh.tris = circle.triangles;
+			}else if (modelMesh.shape == shapetype::CYLINDER) {
+				cylinder cylinder(width * 0.5f, depth, 0.0f, 0.0f, 0.0f);
+				modelMesh.tris = cylinder.triangles;
 			}
 		}
 
 		float getWidth() {
+			if (modelMesh.tris.empty()) return 0.0f;
 			glm::vec4 pt[3];
+			if (modelMesh.shape == shapetype::TRIANGULAR_PRISM || modelMesh.shape == shapetype::ISOSCELES_TRIANGLE || modelMesh.shape == shapetype::EQUILATERAL_TRIANGLE || modelMesh.shape == shapetype::CIRCLE || modelMesh.shape == shapetype::CYLINDER) {
+				float minX = std::numeric_limits<float>::infinity(), maxX = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					glm::vec4 transformed = modelMatrix * vertex;
+					minX = std::min(minX, transformed.x); maxX = std::max(maxX, transformed.x);
+				}
+				return maxX - minX;
+			}
+			if (modelMesh.shape == shapetype::PYRAMID) {
+				float minX = std::numeric_limits<float>::infinity(), maxX = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					glm::vec4 transformed = modelMatrix * vertex;
+					minX = std::min(minX, transformed.x); maxX = std::max(maxX, transformed.x);
+				}
+				return maxX - minX;
+			}
 			if (modelMesh.shape == shapetype::RECTANGLE || modelMesh.shape == shapetype::CUBOID) {
 				pt[0] = modelMatrix * modelMesh.tris[0].p[0];
 				pt[1] = modelMatrix * modelMesh.tris[0].p[1];
@@ -523,10 +879,26 @@ typedef struct model {
 				pt[1] = modelMatrix * modelMesh.tris[5].p[1];
 				return std::abs(pt[1].x - pt[0].x);
 			}
+			return 0.0f;
 		}
 
 		float getLocalWidth() {
+			if (modelMesh.tris.empty()) return 0.0f;
 			glm::vec4 pt[3];
+			if (modelMesh.shape == shapetype::TRIANGULAR_PRISM || modelMesh.shape == shapetype::ISOSCELES_TRIANGLE || modelMesh.shape == shapetype::EQUILATERAL_TRIANGLE || modelMesh.shape == shapetype::CIRCLE || modelMesh.shape == shapetype::CYLINDER) {
+				float minX = std::numeric_limits<float>::infinity(), maxX = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					minX = std::min(minX, vertex.x); maxX = std::max(maxX, vertex.x);
+				}
+				return maxX - minX;
+			}
+			if (modelMesh.shape == shapetype::PYRAMID) {
+				float minX = std::numeric_limits<float>::infinity(), maxX = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					minX = std::min(minX, vertex.x); maxX = std::max(maxX, vertex.x);
+				}
+				return maxX - minX;
+			}
 			if (modelMesh.shape == shapetype::RECTANGLE || modelMesh.shape == shapetype::CUBOID) {
 				pt[0] = modelMesh.tris[0].p[0];
 				pt[1] = modelMesh.tris[0].p[1];
@@ -536,10 +908,28 @@ typedef struct model {
 				pt[1] = modelMesh.tris[5].p[1];
 				return std::abs(pt[1].x - pt[0].x);
 			}
+			return 0.0f;
 		}
 
 		float getHeight() {
+			if (modelMesh.tris.empty()) return 0.0f;
 			glm::vec4 pt[3];
+			if (modelMesh.shape == shapetype::TRIANGULAR_PRISM || modelMesh.shape == shapetype::ISOSCELES_TRIANGLE || modelMesh.shape == shapetype::EQUILATERAL_TRIANGLE || modelMesh.shape == shapetype::CIRCLE || modelMesh.shape == shapetype::CYLINDER) {
+				float minY = std::numeric_limits<float>::infinity(), maxY = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					glm::vec4 transformed = modelMatrix * vertex;
+					minY = std::min(minY, transformed.y); maxY = std::max(maxY, transformed.y);
+				}
+				return maxY - minY;
+			}
+			if (modelMesh.shape == shapetype::PYRAMID) {
+				float minY = std::numeric_limits<float>::infinity(), maxY = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					glm::vec4 transformed = modelMatrix * vertex;
+					minY = std::min(minY, transformed.y); maxY = std::max(maxY, transformed.y);
+				}
+				return maxY - minY;
+			}
 			if (modelMesh.shape == shapetype::RECTANGLE || modelMesh.shape == shapetype::CUBOID) {
 				pt[0] = modelMatrix * modelMesh.tris[0].p[1];
 				pt[1] = modelMatrix * modelMesh.tris[0].p[2];
@@ -549,10 +939,26 @@ typedef struct model {
 				pt[1] = modelMatrix * modelMesh.tris[0].p[1];
 				return std::abs(pt[1].y - pt[0].y);
 			}
+			return 0.0f;
 		}
 
 		float getLocalHeight() {
+			if (modelMesh.tris.empty()) return 0.0f;
 			glm::vec4 pt[3];
+			if (modelMesh.shape == shapetype::TRIANGULAR_PRISM || modelMesh.shape == shapetype::ISOSCELES_TRIANGLE || modelMesh.shape == shapetype::EQUILATERAL_TRIANGLE || modelMesh.shape == shapetype::CIRCLE || modelMesh.shape == shapetype::CYLINDER) {
+				float minY = std::numeric_limits<float>::infinity(), maxY = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					minY = std::min(minY, vertex.y); maxY = std::max(maxY, vertex.y);
+				}
+				return maxY - minY;
+			}
+			if (modelMesh.shape == shapetype::PYRAMID) {
+				float minY = std::numeric_limits<float>::infinity(), maxY = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					minY = std::min(minY, vertex.y); maxY = std::max(maxY, vertex.y);
+				}
+				return maxY - minY;
+			}
 			if (modelMesh.shape == shapetype::RECTANGLE || modelMesh.shape == shapetype::CUBOID) {
 				pt[0] = modelMesh.tris[0].p[1];
 				pt[1] = modelMesh.tris[0].p[2];
@@ -562,14 +968,41 @@ typedef struct model {
 				pt[1] = modelMesh.tris[0].p[1];
 				return std::abs(pt[1].y - pt[0].y);
 			}
+			return 0.0f;
 		}
 
 		float getDepth() {
+			if (modelMesh.tris.empty()) return 0.0f;
 			glm::vec4 pt[3];
+			if (modelMesh.shape == shapetype::ISOSCELES_TRIANGLE || modelMesh.shape == shapetype::EQUILATERAL_TRIANGLE || modelMesh.shape == shapetype::CIRCLE) return 0.0f;
+			if (modelMesh.shape == shapetype::CYLINDER) {
+				float minZ = std::numeric_limits<float>::infinity(), maxZ = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					glm::vec4 transformed = modelMatrix * vertex;
+					minZ = std::min(minZ, transformed.z); maxZ = std::max(maxZ, transformed.z);
+				}
+				return maxZ - minZ;
+			}
+			if (modelMesh.shape == shapetype::TRIANGULAR_PRISM) {
+				float minZ = std::numeric_limits<float>::infinity(), maxZ = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					glm::vec4 transformed = modelMatrix * vertex;
+					minZ = std::min(minZ, transformed.z); maxZ = std::max(maxZ, transformed.z);
+				}
+				return maxZ - minZ;
+			}
 			if (modelMesh.shape == shapetype::RECTANGLE) {
 				pt[0] = modelMatrix * modelMesh.tris[0].p[0];
 				pt[1] = modelMatrix * modelMesh.tris[0].p[1];
 				return std::abs(pt[1].z - pt[0].z);
+			}
+			else if (modelMesh.shape == shapetype::PYRAMID) {
+				float minZ = std::numeric_limits<float>::infinity(), maxZ = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					glm::vec4 transformed = modelMatrix * vertex;
+					minZ = std::min(minZ, transformed.z); maxZ = std::max(maxZ, transformed.z);
+				}
+				return maxZ - minZ;
 			}
 			else if (modelMesh.shape == shapetype::CUBOID) {
 				pt[0] = modelMatrix * modelMesh.tris[2].p[0];
@@ -581,14 +1014,38 @@ typedef struct model {
 				pt[1] = modelMatrix * modelMesh.tris[0].p[1];
 				return std::abs(pt[0].z - pt[1].z);
 			}
+			return 0.0f;
 		}
 
 		float getLocalDepth() {
+			if (modelMesh.tris.empty()) return 0.0f;
 			glm::vec4 pt[3];
+			if (modelMesh.shape == shapetype::ISOSCELES_TRIANGLE || modelMesh.shape == shapetype::EQUILATERAL_TRIANGLE || modelMesh.shape == shapetype::CIRCLE) return 0.0f;
+			if (modelMesh.shape == shapetype::CYLINDER) {
+				float minZ = std::numeric_limits<float>::infinity(), maxZ = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					minZ = std::min(minZ, vertex.z); maxZ = std::max(maxZ, vertex.z);
+				}
+				return maxZ - minZ;
+			}
+			if (modelMesh.shape == shapetype::TRIANGULAR_PRISM) {
+				float minZ = std::numeric_limits<float>::infinity(), maxZ = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					minZ = std::min(minZ, vertex.z); maxZ = std::max(maxZ, vertex.z);
+				}
+				return maxZ - minZ;
+			}
 			if (modelMesh.shape == shapetype::RECTANGLE) {
 				pt[0] = modelMesh.tris[0].p[0];
 				pt[1] = modelMesh.tris[0].p[1];
 				return std::abs(pt[1].z - pt[0].z);
+			}
+			else if (modelMesh.shape == shapetype::PYRAMID) {
+				float minZ = std::numeric_limits<float>::infinity(), maxZ = -std::numeric_limits<float>::infinity();
+				for (const triangle& tri : modelMesh.tris) for (const glm::vec4& vertex : tri.p) {
+					minZ = std::min(minZ, vertex.z); maxZ = std::max(maxZ, vertex.z);
+				}
+				return maxZ - minZ;
 			}
 			else if (modelMesh.shape == shapetype::CUBOID) {
 				pt[0] = modelMesh.tris[2].p[0];
@@ -600,8 +1057,11 @@ typedef struct model {
 				pt[1] = modelMesh.tris[0].p[1];
 				return std::abs(pt[0].z - pt[1].z);
 			}
+			return 0.0f;
 		}
 
+		// Snaps this shape onto the face of the target that the crosshair ray hits,
+		// centered where the ray meets it and offset outward by half of this shape's extent.
 		void snapTo(glm::vec3 cameraFront, std::shared_ptr<model> m) {
 			position = m->position;
 			float dpX = glm::dot(cameraFront, glm::vec3(1, 0, 0));
@@ -633,7 +1093,9 @@ typedef struct cubeModel : public model {
 
 		cubeModel(model& m) : model(m) {}
 
-		void render(ArtificeShaderProgram* geometryShader, GLuint gCubeVAO, GLuint gCubeIBO, GLuint textureId, GLuint lightmapId, GLuint normalmapId, GLuint displacementmapId) override
+		void render(ArtificeShaderProgram* geometryShader, GLuint gCubeVAO, GLuint gCubeIBO, GLuint textureId, GLuint lightmapId, GLuint normalmapId, GLuint displacementmapId,
+			GLuint cylinderFrontTextureId = 0, GLuint cylinderBackTextureId = 0,
+			const std::array<FaceMaterialIds, static_cast<std::size_t>(textureface::COUNT)>* faceMaterials = nullptr) override
 		{
 			//std::cout << "rendering cubeModel" << std::endl;
 			geometryShader->setInt("material.diffuseTexture", 0);
@@ -656,9 +1118,15 @@ typedef struct cubeModel : public model {
 			glBindTexture(GL_TEXTURE_CUBE_MAP, displacementmapId);
 
 			if (!isSkyBox) { geometryShader->setMat4("model", this->modelMatrix); }
-			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gCubeIBO);
 			glBindVertexArray(gCubeVAO);
-			glDrawElements(GL_TRIANGLES, this->modelMesh.tris.size() * 3, GL_UNSIGNED_INT, (void*)((this->sn) * sizeof(GL_UNSIGNED_INT)));
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gCubeIBO);
+			if (faceMaterials != nullptr) {
+				for (std::size_t first = 0; first < modelMesh.tris.size(); first += 2) {
+					textureface face = triangleTextureFace(modelMesh.shape, first);
+					if (!faceTextures[static_cast<std::size_t>(face)].empty()) continue;
+					glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)((this->sn + first * 3) * sizeof(GL_UNSIGNED_INT)));
+				}
+			} else glDrawElements(GL_TRIANGLES, this->modelMesh.tris.size() * 3, GL_UNSIGNED_INT, (void*)((this->sn) * sizeof(GL_UNSIGNED_INT)));
 		}
 
 		virtual void scale(float width, float height, float depth) {

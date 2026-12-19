@@ -100,5 +100,8 @@
 	"gtest-adapter.supportLocation": true,
 	"gtest-adapter.debugConfig": [
 		"(gdb) Debug Tests"
-	]
+	],
+	"chat.tools.terminal.autoApprove": {
+		"./artifice_tests": true
+	}
 }

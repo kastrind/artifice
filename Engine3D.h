@@ -27,6 +27,7 @@
 #include "EventController.h"
 #include "Preset.h"
 #include "Utility.h"
+#include "EditorWebServer.h"
 
 #include <stdio.h>
 #include <iostream>
@@ -45,12 +46,6 @@
 #include <algorithm>
 #include <memory>
 
-
-enum class modelmode {
-	OFF,
-	CREATE,
-	EDIT
-};
 
 enum class placementmode : unsigned int  {
 	SHAPE,
@@ -154,11 +149,9 @@ class Engine3D
 
 		glm::mat4 getViewMatrixNoTranslation() const;
 
-		void setLevel(Level* level);
+		void setLevel(Level* level, bool rebuildVertices = false);
+		void setEditorWebServer(EditorWebServer* server);
 
-	private:
-
-		//the window
 		SDL_Window* gWindow;
 
 		//OpenGL context
@@ -274,13 +267,10 @@ class Engine3D
 
 		float pitch = 0;
 
-		struct ModelDistanceComparator {
-			bool operator()(const std::shared_ptr<model>& a, const std::shared_ptr<model>& b) const { return (a != b) ? a->position != b->position && a->distance < b->distance : a.get() < b.get(); };
-		};
 		struct ModelDescendingDistanceComparator {
 			bool operator()(const std::shared_ptr<model>& a, const std::shared_ptr<model>& b) const { return (a != b) ?  a->position != b->position && a->distance > b->distance : a.get() > b.get(); };
 		};
-		std::set<std::shared_ptr<model>, ModelDistanceComparator> modelsInFocus;
+		std::set<std::shared_ptr<model>> modelsInFocus;
 
 		std::shared_ptr<cubeModel> finalSkyBoxToRender = nullptr;
 		std::set<std::shared_ptr<model>> finalCubeModelsToRender;
@@ -307,14 +297,11 @@ class Engine3D
 		//editor user mode specific
 
 		//compound model edit mode specific
-		modelmode modelMode = modelmode::OFF;
-		uint64_t compoundModelId = 0;
 		std::vector<std::string> compoundModelFileNames;
 		std::map<std::string, uint64_t> compoundModelFileNames2Ids;
 		std::map<std::string, std::string> compoundModelFileNames2Names;
 		std::map<uint64_t, std::string> compoundModelIds2FileNames;
-		std::vector<std::string> compoundModelEditOptions = {"model", "scale", "rotationX/pitch", "rotationY/yaw", "rotationZ/roll"};
-		unsigned short compoundModelEditOptionIndex = 0;
+		unsigned short compoundTransformOptionIndex = 0;
 		unsigned int editingCompoundModelFileNameIndex = 0;
 		float editingScale = 1.0f;
 		uint64_t editingCompoundModelPartsCount = 0;
@@ -323,8 +310,6 @@ class Engine3D
 
 		//lighting edit mode specific
 		Preset preset;
-		std::vector<std::string> lightingEditOptions = {"light type", "preset light"};
-		unsigned short lightingEditOptionIndex = 0;
 		std::vector<std::string> lightingTypeOptions = {};
 		unsigned short lightingTypeOptionIndex = 0;
 		unsigned short presetDirectionalLightIndex = 0;
@@ -333,10 +318,10 @@ class Engine3D
 
 		//regular edit mode specific
 		placementmode placementMode = placementmode::SHAPE;
-		std::vector<std::string> editOptions = {"shape", "width", "height", "depth", "rotationX/pitch", "rotationY/yaw", "rotationZ/roll", "texture", "isSolid", "collationHeight", "collationWidth"};
-		unsigned short editOptionIndex = 0;
+		unsigned short shapeTransformOptionIndex = 0;
 		unsigned int collationHeight = 1;
 		unsigned int collationWidth = 1;
+		unsigned int collationDepth = 1;
 		float editingWidth = 0.1f;
 		float editingHeight = 0.1f;
 		float editingDepth = 0.1f;
@@ -344,23 +329,47 @@ class Engine3D
 		float editingRotationY = 0.0f;
 		float editingRotationZ = 0.0f;
 		unsigned int editingTextureNameIndex = 0;
+		unsigned int editingCylinderFrontTextureNameIndex = 0;
+		unsigned int editingCylinderBackTextureNameIndex = 0;
 		unsigned int editingCubemapNameIndex = 0;
+		std::array<std::string, static_cast<std::size_t>(textureface::COUNT)> editingFaceTextures;
 		shapetype editingShape = shapetype::CUBE;
 		unsigned short edShapeInt = 1;
 		bool editingIsSolid = true;
 		float originalCollidingDistanceH = 0;
 		float originalCollidingDistanceV = 0;
 		std::shared_ptr<model> editingModel = nullptr;
+		std::weak_ptr<model> focusedEditorTarget;
+		uint64_t focusedEditorToken = 0;
+		// When true, holding LMB drags the focused shape or compound with the movement keys.
+		bool repositionMode = false;
+		bool focusRefreshPending = true;
+		uint64_t editorActionRequestId = 0;
+		bool editorActionSucceeded = false;
+		std::string editorActionMessage;
+		bool wasMouseLookEnabled = true;
+		placementmode focusedEditorMode = placementmode::SHAPE;
 		std::shared_ptr<model> deletingModel = nullptr;
 		std::shared_ptr<model> copyingModel = nullptr;
 		model modelInFocusTmp;
 		uint64_t modelPointsCnt = 0;
 		uint64_t cubePointsCnt = 0;
 
-		bool keysPressed[SupportedKeys::ALL_KEYS];
-		bool prevKeysPressed[SupportedKeys::ALL_KEYS];
+		bool keysPressed[SupportedKeys::ALL_KEYS] = {};
+		bool prevKeysPressed[SupportedKeys::ALL_KEYS] = {};
 
 		std::shared_ptr<Level> level = nullptr;
+		std::shared_ptr<Level> lastLoadedLevel = nullptr;
+		bool modelWorkspace = false;
+		std::string currentModelPath;
+		std::string currentModelName;
+		uint64_t currentModelId = 0;
+		std::filesystem::file_time_type currentModelWriteTime{};
+		std::filesystem::file_time_type currentLevelWriteTime{};
+		bool hasCurrentLevelWriteTime = false;
+		std::filesystem::file_time_type lastLoadedLevelWriteTime{};
+		bool hasLastLoadedLevelWriteTime = false;
+		EditorWebServer* editorWebServer = nullptr;
 
 		//person
 		glm::vec3 personPos = glm::vec3(0);
@@ -368,7 +377,7 @@ class Engine3D
 		glm::vec3 personFront;
 
 		gridprecision gridPrecision = gridprecision::DECIMETER;
-		float gridPrecisionValue = 0.0f;
+		float gridPrecisionValue = 0.1f; // matches the DECIMETER default above
 		glm::vec3 gridPersonPos = glm::vec3(0);
 		glm::vec3 gridPersonFront;
 
@@ -446,6 +455,9 @@ class Engine3D
 		void removeModel(std::shared_ptr<model> m);
 
 		void edit(float elapsedTime);
+		Level captureCurrentScene();
+		bool handleWorkspaceAction(const EditorAction& action, std::string& message);
+		std::shared_ptr<model> closestFocusedModel() const;
 
 		//compound model placement - returns true if a compound model was placed, false otherwise
 		bool placeCompoundModel();
@@ -455,8 +467,6 @@ class Engine3D
 		std::string shapeTypeToString(shapetype s);
 
 		std::string gridPrecisionToString(gridprecision gp);
-
-		std::string modelModeToString(modelmode mm);
 
 		std::string placementModeToString(placementmode pm);
 

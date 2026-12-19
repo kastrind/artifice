@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Editor WebUI</title>
+  <link rel="stylesheet" href="/editor/styles.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Editor WebUI</h1>
+      <span id="connection"></span>
+      <span id="documentStatus">Level</span>
+      <span id="targetStatus">Placement</span>
+      <span id="status">Connecting...</span>
+    </header>
+
+    <section class="control-grid">
+      <article>
+        <h2>Level</h2>
+        <label>Existing <select id="levelDocument"></select></label>
+        <label>Name <input id="levelName" type="text" autocomplete="off"></label>
+        <div class="document-actions">
+          <button id="createLevel">Create Level</button>
+          <button id="loadLevel">Load Level</button>
+          <button id="saveLevel">Save Level</button>
+          <button id="saveLevelAs">Save Level As</button>
+        </div>
+      </article>
+      <article>
+        <h2>Mode</h2>
+        <label>Placement <span class="field"><select id="placementMode"><option value="shape">Shape</option><option value="model">Compound model</option><option value="light">Light</option></select><button type="button" class="info-icon" data-info="placement" title="What is this?">i</button></span></label>
+        <label>Grid <select id="gridPrecision"><option value="infinite">Infinite</option><option value="decimeter">Decimeter</option><option value="centimeter">Centimeter</option></select></label>
+        <label class="check"><input id="reposition" type="checkbox"> Reposition (hold LMB + move keys)</label>
+      </article>
+
+      <article>
+        <h2>Shape</h2>
+        <label>Shape <select id="shape"><option value="rectangle">Rectangle</option><option value="cuboid">Cuboid</option><option value="cube">Cube</option><option value="pyramid">Pyramid</option><option value="isoscelesTriangle">Isosceles triangle</option><option value="equilateralTriangle">Equilateral triangle</option><option value="triangularPrism">Triangular prism</option><option value="circle">Circle</option><option value="cylinder">Cylinder</option></select></label>
+        <label>Width <input id="width" type="range" min="0.1" max="20" step="0.1" value="0.1"><output id="widthValue">0.1</output></label>
+        <label>Height <input id="height" type="range" min="0.1" max="20" step="0.1" value="0.1"><output id="heightValue">0.1</output></label>
+        <label>Depth <input id="depth" type="range" min="0" max="20" step="0.1" value="0"><output id="depthValue">0</output></label>
+        <label>Rotation X <input id="rotationX" type="range" min="-1.5708" max="1.5708" step="0.01" value="0"><output id="rotationXValue">0</output></label>
+        <label>Rotation Y <input id="rotationY" type="range" min="-1.5708" max="1.5708" step="0.01" value="0"><output id="rotationYValue">0</output></label>
+        <label>Rotation Z <input id="rotationZ" type="range" min="-1.5708" max="1.5708" step="0.01" value="0"><output id="rotationZValue">0</output></label>
+        <label class="check"><input id="solid" type="checkbox" checked> Solid</label>
+        <label>Collation height <span class="field"><input id="collationHeight" type="number" min="1" max="100" value="1"><button type="button" class="info-icon" data-info="collation" title="What is this?">i</button></span></label>
+        <label>Collation width <input id="collationWidth" type="number" min="1" max="100" value="1"></label>
+        <label>Collation depth <input id="collationDepth" type="number" min="1" max="100" value="1"></label>
+      </article>
+
+      <article id="textureControls">
+        <h2>Textures</h2>
+        <label data-texture-role="front">Front <select id="frontSelect"></select></label>
+        <label data-texture-role="back">Back <select id="backSelect"></select></label>
+        <label data-texture-role="top">Top <select id="topSelect"></select></label>
+        <label data-texture-role="bottom">Bottom <select id="bottomSelect"></select></label>
+        <label data-texture-role="left">Left <select id="leftSelect"></select></label>
+        <label data-texture-role="right">Right <select id="rightSelect"></select></label>
+        <label data-texture-role="shaft">Shaft <select id="shaftSelect"></select></label>
+      </article>
+
+      <article>
+        <h2>Lighting</h2>
+        <label>Light type <select id="lightType"><option value="directional">Directional</option><option value="point">Point</option><option value="spot">Spot</option></select></label>
+        <label>Preset <select id="presetLight"></select></label>
+      </article>
+
+      <article>
+        <h2>Compound Model</h2>
+        <label>Existing <select id="modelDocument"></select></label>
+        <label>Name <input id="modelName" type="text" autocomplete="off"></label>
+        <div class="document-actions">
+          <button id="createModel">Create Model</button>
+          <button id="loadModel">Load Model</button>
+          <button id="saveModel">Save Model</button>
+          <button id="saveModelAs">Save Model As</button>
+          <button id="exitModel" hidden>Exit to Level</button>
+        </div>
+        <label>Scale <input id="compoundScale" type="range" min="0.1" max="10" step="0.1" value="1"><output id="compoundScaleValue">1</output></label>
+        <label>Rotation X <input id="compoundRotationX" type="range" min="-1.5708" max="1.5708" step="0.01" value="0"><output id="compoundRotationXValue">0</output></label>
+        <label>Rotation Y <input id="compoundRotationY" type="range" min="-1.5708" max="1.5708" step="0.01" value="0"><output id="compoundRotationYValue">0</output></label>
+        <label>Rotation Z <input id="compoundRotationZ" type="range" min="-1.5708" max="1.5708" step="0.01" value="0"><output id="compoundRotationZValue">0</output></label>
+      </article>
+      <article id="texturePreviewSection">
+        <h2>Selected Textures</h2>
+        <div id="texturePreview"></div>
+      </article>
+      <article id="keyboardLegend">
+        <h2>Keyboard Controls</h2>
+        <dl class="legend">
+          <dt>W / S / A / D</dt><dd>Move camera (or drag the focused shape/model while reposition is on and LMB is held)</dd>
+          <dt>Up / Down arrows</dt><dd>Ascend / descend</dd>
+          <dt>Left mouse click</dt><dd>Place the selected shape, compound model, or light</dd>
+          <dt>Right mouse click</dt><dd>Remove the shape or compound under the crosshair</dd>
+          <dt>Mouse wheel</dt><dd>Edit the selected shape/model property (size, rotation, scale)</dd>
+          <dt>Ctrl + wheel</dt><dd>Choose which property the wheel edits</dd>
+          <dt>Ctrl + C</dt><dd>Copy the focused shape; the next placement places a copy</dd>
+          <dt>P</dt><dd>Cycle placement mode: shape → compound model → light</dd>
+          <dt>G</dt><dd>Cycle grid precision: infinite → decimeter → centimeter</dd>
+          <dt>Esc</dt><dd>Release the mouse so the WebUI can be used</dd>
+        </dl>
+      </article>
+      <article id="terminalPanel">
+        <h2>Terminal</h2>
+        <div id="terminalOutput" aria-live="polite"></div>
+        <div class="terminal-actions">
+          <button id="terminalClear">Clear</button>
+          <label class="check terminal-follow"><input id="terminalFollow" type="checkbox" checked> Follow output</label>
+        </div>
+      </article>
+    </section>
+  </main>
+  <script src="/editor/editor.js"></script>
+</body>
+</html>

@@ -39,12 +39,12 @@ float EventController::getMouseSensitivityY()
 
 int EventController::getMouseRelX()
 {
-	return mouseRelX;
+	return mouseLookEnabled ? mouseRelX.load() : 0;
 }
 
 int EventController::getMouseRelY()
 {
-	return mouseRelY;
+	return mouseLookEnabled ? mouseRelY.load() : 0;
 }
 
 int EventController::getMouseWheelY()
@@ -64,6 +64,23 @@ void EventController::clearMouseMotionState()
 	mouseRelY = 0;
 	mouseWheelY = 0;
 	prevMouseWheelY = 0;
+}
+
+void EventController::setMouseLookEnabled(bool enabled)
+{
+	mouseLookEnabled = false;
+	mouseRelX = 0;
+	mouseRelY = 0;
+	keysPressed[SupportedKeys::MOUSE_UP] = false;
+	keysPressed[SupportedKeys::MOUSE_DOWN] = false;
+	keysPressed[SupportedKeys::MOUSE_LEFT] = false;
+	keysPressed[SupportedKeys::MOUSE_RIGHT] = false;
+	mouseLookEnabled = enabled;
+}
+
+bool EventController::isMouseLookEnabled() const
+{
+	return mouseLookEnabled.load();
 }
 
 void EventController::decodeEvent(SDL_Event* e)
@@ -171,7 +188,7 @@ void EventController::decodeEvent(SDL_Event* e)
 		//std::cout << "left: " << keysPressed[SupportedKeys::MOUSE_LEFT_CLICK] << ", middle: " << keysPressed[SupportedKeys::MOUSE_MIDDLE_CLICK] << ", right: " << keysPressed[SupportedKeys::MOUSE_RIGHT_CLICK] << std::endl;
 	}
 
-	if (e->type == SDL_MOUSEMOTION) {
+	if (e->type == SDL_MOUSEMOTION && mouseLookEnabled) {
 		mouseRelX = e->motion.xrel;
 		mouseRelY = e->motion.yrel;
 		
@@ -299,11 +316,6 @@ bool EventController::scrollUp(bool* keysPressed, bool* prevKeysPressed)
 bool EventController::gridPrecisionToggle(bool* keysPressed, bool* prevKeysPressed)
 {
 	return prevKeysPressed[keyMappings[KeyActions::GRID_PRECISION]] && !keysPressed[keyMappings[KeyActions::GRID_PRECISION]];
-}
-
-bool EventController::modelModeToggle(bool* keysPressed, bool* prevKeysPressed)
-{
-	return prevKeysPressed[keyMappings[KeyActions::MODEL_MODE]] && !keysPressed[keyMappings[KeyActions::MODEL_MODE]];
 }
 
 bool EventController::placementModeToggle(bool* keysPressed, bool* prevKeysPressed)

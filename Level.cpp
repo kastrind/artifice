@@ -2,7 +2,7 @@
 #include <fstream>
 #include <sstream>
 
-void Level::save(std::string levelPath)
+bool Level::save(std::string levelPath)
 {
 	if (levelPath.empty()) {
 		levelPath = this->levelPath;
@@ -13,7 +13,7 @@ void Level::save(std::string levelPath)
 	if (!f.is_open())
 	{
 		printf( "Failed to save level!\n" );
-		return;
+		return false;
 	}
 	else
 	{
@@ -94,16 +94,59 @@ void Level::save(std::string levelPath)
 				float height = m.getLocalHeight();
 				f << "rectangle," << m.texture << "," << width << "," << height << "," << "0";
 			}
+			else if (m.modelMesh.shape == shapetype::PYRAMID)
+			{
+				float width = m.getLocalWidth();
+				float height = m.getLocalHeight();
+				float depth = m.getLocalDepth();
+				f << "pyramid," << m.texture << "," << width << "," << height << "," << depth;
+			}
+			else if (m.modelMesh.shape == shapetype::ISOSCELES_TRIANGLE)
+			{
+				float width = m.getLocalWidth();
+				float height = m.getLocalHeight();
+				f << "isoscelesTriangle," << m.texture << "," << width << "," << height << ",0";
+			}
+			else if (m.modelMesh.shape == shapetype::EQUILATERAL_TRIANGLE)
+			{
+				float side = m.getLocalWidth();
+				float height = side * std::sqrt(3.0f) / 2.0f;
+				f << "equilateralTriangle," << m.texture << "," << side << "," << height << ",0";
+			}
+			else if (m.modelMesh.shape == shapetype::TRIANGULAR_PRISM)
+			{
+				float width = m.getLocalWidth();
+				float height = m.getLocalHeight();
+				float depth = m.getLocalDepth();
+				f << "triangularPrism," << m.texture << "," << width << "," << height << "," << depth;
+			}
+			else if (m.modelMesh.shape == shapetype::CIRCLE)
+			{
+				float diameter = m.getLocalWidth();
+				f << "circle," << m.texture << "," << diameter << "," << diameter << ",0";
+			}
+			else if (m.modelMesh.shape == shapetype::CYLINDER)
+			{
+				float diameter = m.getLocalWidth();
+				float height = m.getLocalDepth();
+				f << "cylinder," << m.texture << "," << m.cylinderFrontTexture << "," << m.cylinderBackTexture << "," << diameter << "," << diameter << "," << height;
+			}
 			float thetaRotX = atan2(-m.rotationMatrix[2][1], m.rotationMatrix[2][2]);
 			float thetaRotY = atan2(m.rotationMatrix[2][0], sqrt(m.rotationMatrix[2][1] * m.rotationMatrix[2][1] + m.rotationMatrix[2][2] * m.rotationMatrix[2][2]));
 			float thetaRotZ = atan2(-m.rotationMatrix[1][0], m.rotationMatrix[0][0]);
 			f << "," << (m.isSolid ? "true" : "false") << "," << thetaRotX << "," << thetaRotY << "," << thetaRotZ << "," << m.position.x << "," << m.position.y << "," << m.position.z << std::endl;
+			if (m.hasFaceTextures()) {
+				f << "face_textures," << m.id;
+				for (const auto& faceTexture : m.faceTextures) f << "," << faceTexture;
+				f << std::endl;
+			}
 		}
 	}
 	f.close();
+	return !f.fail();
 }
 
-void Level::load(std::string levelPath)
+bool Level::load(std::string levelPath)
 {
 	this->levelPath = levelPath;
 	printf( "Loading level %s\n",  levelPath.c_str() );
@@ -112,10 +155,15 @@ void Level::load(std::string levelPath)
 	if (!f.is_open())
 	{
 		printf( "Failed to load level!\n" );
-		return;
+		return false;
 	}
 
-	deserializeModels(f, models);
+	try {
+		deserializeModels(f, models);
+	} catch (const std::exception& error) {
+		std::cerr << "Failed to load level: " << error.what() << std::endl;
+		return false;
+	}
 
 	// if no point lights,
 	if (pointLights.size() == 0) {
@@ -136,6 +184,7 @@ void Level::load(std::string levelPath)
 	Utility::replaceLineInFile("shaders/lighting.glfs", 10, "#define NR_SPOT_LIGHTS " + std::to_string(spotLights.size()));
 
 	f.close();
+	return true;
 }
 
 void Level::deserializeModels(std::ifstream& f, std::vector<std::shared_ptr<model>>& models)
@@ -177,7 +226,46 @@ void Level::deserializeModels(std::ifstream& f, std::vector<std::shared_ptr<mode
 				tokens[++i] = token;
 			}
 
-			if (i == NUM_ATTRIBUTES - 6 && (tokens[1] == "rectangle" || tokens[1] == "cuboid" || tokens[1] == "cube" || tokens[1] == "skyBox" || tokens[1] == "skybox")) {
+			if (tokens[0] == "shape_override" || tokens[0] == "shape_override_v2" || tokens[0] == "shape_override_textures")
+			{
+				throw std::runtime_error("This level contains legacy compound shape overrides and cannot be loaded without migration.");
+			}
+			else if (tokens[0] == "face_textures" && i >= 1)
+			{
+				uint64_t modelId = std::strtoull(tokens[1].c_str(), &idEndPtr, 0);
+				for (auto model = models.rbegin(); model != models.rend(); ++model)
+				{
+					if ((*model)->id != modelId) continue;
+					for (std::size_t index = 0; index < (*model)->faceTextures.size() && index + 2 <= i; ++index)
+						(*model)->faceTextures[index] = tokens[index + 2];
+					break;
+				}
+			}
+			else if (i == 14 && tokens[1] == "cylinder")
+			{
+				id = std::strtoull(tokens[0].c_str(), &idEndPtr, 0);
+				shape = tokens[1];
+				std::string sideTexture = tokens[2];
+				std::string frontTexture = tokens[3];
+				std::string backTexture = tokens[4];
+				width = std::stof(tokens[5]);
+				height = std::stof(tokens[6]);
+				depth = std::stof(tokens[7]);
+				isSolid = tokens[8] == "true";
+				rotationX = std::stof(tokens[9]);
+				rotationY = std::stof(tokens[10]);
+				rotationZ = std::stof(tokens[11]);
+				positionX = std::stof(tokens[12]);
+				positionY = std::stof(tokens[13]);
+				positionZ = std::stof(tokens[14]);
+				cylinder cylinder(width * 0.5f, depth, rotationX, rotationY, rotationZ);
+				model m(id, modelPointsCnt, sideTexture, glm::vec3(positionX, positionY, positionZ), cylinder, isSolid);
+				m.cylinderFrontTexture = frontTexture;
+				m.cylinderBackTexture = backTexture;
+				modelPointsCnt += m.modelMesh.tris.size() * 3;
+				models.push_back(std::make_shared<model>(m));
+			}
+			else if (i == NUM_ATTRIBUTES - 6 && (tokens[1] == "rectangle" || tokens[1] == "cuboid" || tokens[1] == "cube" || tokens[1] == "pyramid" || tokens[1] == "isoscelesTriangle" || tokens[1] == "triangle" || tokens[1] == "equilateralTriangle" || tokens[1] == "triangularPrism" || tokens[1] == "circle" || tokens[1] == "cylinder" || tokens[1] == "skyBox" || tokens[1] == "skybox")) {
 				id      = std::strtoull(tokens[0].c_str(), &idEndPtr, 0);
 				shape   = tokens[1];
 				texture = tokens[2];
@@ -205,6 +293,48 @@ void Level::deserializeModels(std::ifstream& f, std::vector<std::shared_ptr<mode
 				{
 					cuboid cuboid(width, height, depth, rotationX, rotationY, rotationZ);
 					model m(id, modelPointsCnt, texture, glm::vec3(positionX, positionY, positionZ), cuboid, isSolid);
+					modelPointsCnt += m.modelMesh.tris.size() * 3;
+					models.push_back(std::make_shared<model>(m));
+				}
+				else if (shape == "pyramid")
+				{
+					pyramid pyramid(width, height, depth, rotationX, rotationY, rotationZ);
+					model m(id, modelPointsCnt, texture, glm::vec3(positionX, positionY, positionZ), pyramid, isSolid);
+					modelPointsCnt += m.modelMesh.tris.size() * 3;
+					models.push_back(std::make_shared<model>(m));
+				}
+				else if (shape == "isoscelesTriangle" || shape == "triangle")
+				{
+					isoscelesTriangle triangle(width, height, rotationX, rotationY, rotationZ);
+					model m(id, modelPointsCnt, texture, glm::vec3(positionX, positionY, positionZ), triangle, isSolid);
+					modelPointsCnt += m.modelMesh.tris.size() * 3;
+					models.push_back(std::make_shared<model>(m));
+				}
+				else if (shape == "equilateralTriangle")
+				{
+					equilateralTriangle triangle(width, rotationX, rotationY, rotationZ);
+					model m(id, modelPointsCnt, texture, glm::vec3(positionX, positionY, positionZ), triangle, isSolid);
+					modelPointsCnt += m.modelMesh.tris.size() * 3;
+					models.push_back(std::make_shared<model>(m));
+				}
+				else if (shape == "triangularPrism")
+				{
+					triangularPrism prism(width, height, depth, rotationX, rotationY, rotationZ);
+					model m(id, modelPointsCnt, texture, glm::vec3(positionX, positionY, positionZ), prism, isSolid);
+					modelPointsCnt += m.modelMesh.tris.size() * 3;
+					models.push_back(std::make_shared<model>(m));
+				}
+				else if (shape == "circle")
+				{
+					circle circle(width * 0.5f, rotationX, rotationY, rotationZ);
+					model m(id, modelPointsCnt, texture, glm::vec3(positionX, positionY, positionZ), circle, isSolid);
+					modelPointsCnt += m.modelMesh.tris.size() * 3;
+					models.push_back(std::make_shared<model>(m));
+				}
+				else if (shape == "cylinder")
+				{
+					cylinder cylinder(width * 0.5f, depth, rotationX, rotationY, rotationZ);
+					model m(id, modelPointsCnt, texture, glm::vec3(positionX, positionY, positionZ), cylinder, isSolid);
 					modelPointsCnt += m.modelMesh.tris.size() * 3;
 					models.push_back(std::make_shared<model>(m));
 				}
@@ -303,14 +433,13 @@ void Level::deserializeModels(std::ifstream& f, std::vector<std::shared_ptr<mode
 				Transform transform(headPosition, glm::vec3(rotationX, rotationY, rotationZ), glm::vec3(scaleX, scaleY, scaleZ));
 				// Load nested models recursively and give their lights instance-specific IDs.
 				std::shared_ptr<CompoundModel> cm = CompoundModel::create(cfg.COMPOUND_MODELS_PATH + cfg.PATH_SEP + std::to_string(compoundModelId) + ".cmdl", &transform, modelPointsCnt, cubePointsCnt, compoundModelId);
+				if (cm->models.empty()) throw std::runtime_error("A referenced compound model has no shapes: " + std::to_string(compoundModelId));
 				cm->assignLightInstanceIds(tokens[1] == "compoundModelRoot" ? id : 0);
 				if (tokens[1] == "compoundModelRoot") { // mark the compound models root
 					cm->models[0]->isRootModel = true;
 					cm->models[0]->id = id;
-					for (auto& mdl : cm->models) { // make head models point to the compound model root
-						if (mdl->isHeadModel) {
-							mdl->rootModel = cm->models[0];
-						}
+					for (auto& mdl : cm->models) { // make every part point to the compound model root
+						mdl->rootModel = cm->models[0];
 					}
 				}
 				models.insert(models.end(), cm->models.begin(), cm->models.end());

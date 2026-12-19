@@ -8,6 +8,7 @@
 #include <cstring>
 #include <mutex>
 #include <map>
+#include <atomic>
 
 
 typedef enum 
@@ -60,7 +61,6 @@ typedef enum
 	NEXT,
 	PREVIOUS,
 	JUMP,
-	MODEL_MODE,
 	PLACEMENT_MODE,
 	ALL_ACTIONS
 } KeyActions;
@@ -181,7 +181,6 @@ class EventController
 			keyActionsFromStr["NEXT"] = KeyActions::NEXT;
 			keyActionsFromStr["PREVIOUS"] = KeyActions::PREVIOUS;
 			keyActionsFromStr["JUMP"] = KeyActions::JUMP;
-			keyActionsFromStr["MODEL_MODE"] = KeyActions::MODEL_MODE;
 			keyActionsFromStr["PLACEMENT_MODE"] = KeyActions::PLACEMENT_MODE;
 
 
@@ -221,7 +220,6 @@ class EventController
 				mapActionToKey(KeyActions::NEXT, keyNext, SupportedKeys::MOUSE_WHEEL_UP);
 				mapActionToKey(KeyActions::PREVIOUS, keyPrevious, SupportedKeys::MOUSE_WHEEL_DOWN);
 				mapActionToKey(KeyActions::GRID_PRECISION, "G", SupportedKeys::G);
-				mapActionToKey(KeyActions::MODEL_MODE, "M", SupportedKeys::M);
 				mapActionToKey(KeyActions::PLACEMENT_MODE, "P", SupportedKeys::P);
 			}
 		}
@@ -243,6 +241,9 @@ class EventController
 		int getMouseWheelY();
 
 		void clearMouseMotionState();
+
+		void setMouseLookEnabled(bool enabled);
+		bool isMouseLookEnabled() const;
 
 		void decodeEvent(SDL_Event* e);
 
@@ -278,8 +279,6 @@ class EventController
 
 		bool gridPrecisionToggle(bool* keysPressed, bool* prevKeysPressed);
 
-		bool modelModeToggle(bool* keysPressed, bool* prevKeysPressed);
-
 		bool placementModeToggle(bool* keysPressed, bool* prevKeysPressed);
 
 		std::mutex mtx;
@@ -307,8 +306,9 @@ class EventController
 		float mouseSensitivityX;
 		float mouseSensitivityY;
 
-		int mouseRelX = 0;
-		int mouseRelY = 0;
+		std::atomic<bool> mouseLookEnabled{true};
+		std::atomic<int> mouseRelX{0};
+		std::atomic<int> mouseRelY{0};
 
 		int mouseWheelY;
 		int prevMouseWheelY;

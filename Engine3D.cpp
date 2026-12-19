@@ -86,12 +86,26 @@ Engine3D::Engine3D(
 		{
 			lightingTypeOptions.push_back("spot");
 		}
+                // Headless runs never reach initGL, so list texture and cubemap names for placement directly.
+                if (textureNames.empty())
+                {
+                        std::string texturesPath = cfg.ASSETS_PATH + cfg.PATH_SEP + "textures";
+                        std::error_code error;
+                        for (const auto& entry : std::filesystem::directory_iterator(texturesPath, error))
+                                if (entry.is_regular_file()) textureNames.push_back(entry.path().filename().replace_extension("").string());
+                        std::string cubemapsPath = cfg.ASSETS_PATH + cfg.PATH_SEP + "cubemaps";
+                        for (const auto& entry : std::filesystem::directory_iterator(cubemapsPath, error))
+                                if (entry.is_directory()) cubemapNames.push_back(entry.path().filename().string());
+                }
+                // Headless runs also need compound model names for MODEL placement.
+                if (compoundModelFileNames.empty())
+                {
+                        std::error_code error;
+                        for (const auto& entry : std::filesystem::directory_iterator(cfg.COMPOUND_MODELS_PATH, error))
+                                if (entry.is_regular_file())
+                                        compoundModelFileNames.push_back(entry.path().filename().replace_extension("").string());
+                }
 	}
-
-	gridPrecisionValue = (gridPrecision == gridprecision::DECIMETER) ? 0.1f : (gridPrecision == gridprecision::CENTIMETER) ? 0.01f : 0;
-
-	//initialize keysPressed
-	std::memcpy(keysPressed, eventController->getKeysPressed(), SupportedKeys::ALL_KEYS * sizeof(bool));
 }
 
 std::thread Engine3D::startEngine()
@@ -681,10 +695,23 @@ void Engine3D::render()
 	geometryCubemapShader.setMat4("projection", getProjectionMatrix());
 	geometryCubemapShader.setMat4("view", getViewMatrix());
 	geometryCubemapShader.setVec3("viewPos", getCameraPos());
+	auto faceMaterialsFor = [&](const model& model) {
+		std::array<FaceMaterialIds, static_cast<std::size_t>(textureface::COUNT)> materials;
+		for (std::size_t index = 0; index < materials.size(); ++index)
+		{
+			std::string name = model.faceTextures[index].empty() ? model.texture : model.faceTextures[index];
+			if (model.modelMesh.shape == shapetype::CYLINDER && model.faceTextures[index].empty()) {
+				if (index == static_cast<std::size_t>(textureface::FRONT)) name = model.cylinderFrontTexture;
+				else if (index == static_cast<std::size_t>(textureface::BACK)) name = model.cylinderBackTexture;
+			}
+			materials[index] = {textureIdsMap[name], lightmapIdsMap[name], normalmapIdsMap[name], displacementmapIdsMap[name]};
+		}
+		return materials;
+	};
 	mtx.lock();
 	for (auto itr = finalCubeModelsToRender.begin(); itr != finalCubeModelsToRender.end(); itr++)
 	{
-		if (!(*itr)) { std::cout << "nullptr!" << std::endl; continue; }
+		if (!(*itr)) { std::cout << "Nullptr!" << std::endl; continue; }
 		
 		cubeModel& cm = dynamic_cast<cubeModel &>(*(*itr));
 				
@@ -697,7 +724,20 @@ void Engine3D::render()
 			}
 			continue;
 		}
-		cm.render(&geometryCubemapShader, gCubeVAO, gCubeIBO, cubemapIdsMap[cm.texture], cubeLightmapIdsMap[cm.texture], cubeNormalmapIdsMap[cm.texture], cubeDisplacementmapIdsMap[cm.texture]);
+		if (cm.hasFaceTextures()) {
+			auto materials = faceMaterialsFor(cm);
+			for (std::size_t index = 0; index < materials.size(); ++index) if (cm.faceTextures[index].empty()) materials[index] = {};
+			geometryCubemapShader.bind();
+			cm.render(&geometryCubemapShader, gCubeVAO, gCubeIBO, cubemapIdsMap[cm.texture], cubeLightmapIdsMap[cm.texture], cubeNormalmapIdsMap[cm.texture], cubeDisplacementmapIdsMap[cm.texture], 0, 0, &materials);
+			geometryShader.bind();
+			geometryShader.setMat4("projection", getProjectionMatrix());
+			geometryShader.setMat4("view", getViewMatrix());
+			geometryShader.setVec3("viewPos", getCameraPos());
+			cm.model::render(&geometryShader, gCubeVAO, gCubeIBO, 0, 0, 0, 0, 0, 0, &materials);
+		} else {
+			geometryCubemapShader.bind();
+			cm.render(&geometryCubemapShader, gCubeVAO, gCubeIBO, cubemapIdsMap[cm.texture], cubeLightmapIdsMap[cm.texture], cubeNormalmapIdsMap[cm.texture], cubeDisplacementmapIdsMap[cm.texture]);
+		}
 	}
 	geometryCubemapShader.unbind();
 
@@ -708,26 +748,32 @@ void Engine3D::render()
 	geometryShader.setVec3("viewPos", getCameraPos());
 	for (auto itr = finalModelsToRender.begin(); itr != finalModelsToRender.end(); itr++)
 	{
-		if (!(*itr)) { std::cout << "nullptr!" << std::endl; continue; }
+		if (!(*itr)) { std::cout << "Nullptr!" << std::endl; continue; }
 
 		model& model = *(*itr);
 
 		if (model.removeFlag) continue;
 
-		if (model.texture.length() && textureTransparencyMap[model.texture]==true) {
+		bool transparent = model.texture.length() && textureTransparencyMap[model.texture];
+		for (const auto& faceTexture : model.faceTextures) if (!faceTexture.empty() && textureTransparencyMap[faceTexture]) transparent = true;
+		if (transparent) {
 			finalTransparentModelsToRender.insert(*itr);
 			continue;
 		}
-		model.render(&geometryShader, gVAO, gIBO, textureIdsMap[model.texture], lightmapIdsMap[model.texture], normalmapIdsMap[model.texture], displacementmapIdsMap[model.texture]);
+		auto materials = faceMaterialsFor(model);
+		model.render(&geometryShader, gVAO, gIBO, textureIdsMap[model.texture], lightmapIdsMap[model.texture], normalmapIdsMap[model.texture], displacementmapIdsMap[model.texture],
+			textureIdsMap[model.cylinderFrontTexture], textureIdsMap[model.cylinderBackTexture], model.hasFaceTextures() ? &materials : nullptr);
 	}
 
 	for (auto itr = finalTransparentModelsToRender.begin(); itr != finalTransparentModelsToRender.end(); itr++)
 	{
-		if (!(*itr)) { std::cout << "nullptr!" << std::endl; continue; }
+		if (!(*itr)) { std::cout << "Nullptr!" << std::endl; continue; }
 
 		model& model = *(*itr);
 
-		model.render(&geometryShader, gVAO, gIBO, textureIdsMap[model.texture], lightmapIdsMap[model.texture], normalmapIdsMap[model.texture], displacementmapIdsMap[model.texture]);
+		auto materials = faceMaterialsFor(model);
+		model.render(&geometryShader, gVAO, gIBO, textureIdsMap[model.texture], lightmapIdsMap[model.texture], normalmapIdsMap[model.texture], displacementmapIdsMap[model.texture],
+			textureIdsMap[model.cylinderFrontTexture], textureIdsMap[model.cylinderBackTexture], model.hasFaceTextures() ? &materials : nullptr);
 	}
 	finalTransparentModelsToRender.clear();
 
@@ -864,6 +910,7 @@ void Engine3D::render()
 
 void Engine3D::updateVertices()
 {
+	std::lock_guard<std::mutex> lock(mtx);
 	std::cout << "Updating vertices" << std::endl;
 	std::vector<GLfloat> vertexData;
 	std::vector<GLuint> indexData;
@@ -1241,10 +1288,10 @@ bool Engine3D::update(float elapsedTime)
 				mdl.rotationMatrix = deltaRot * mdl.rotationMatrix;
 			}
 
-			std::cout << "collision normal: " << normal.x << ", " << normal.y << ", " << normal.z << std::endl;
-			std::cout << "angular velocity: " << mdl.angVelocity.x << ", " << mdl.angVelocity.y << ", " << mdl.angVelocity.z << std::endl;
-			std::cout << "velocity: " << mdl.velocity.x << ", " << mdl.velocity.y << ", " << mdl.velocity.z << std::endl;
-			std::cout << "angle: " << angle << std::endl;
+			std::cout << "Collision normal: " << normal.x << ", " << normal.y << ", " << normal.z << std::endl;
+			std::cout << "Angular velocity: " << mdl.angVelocity.x << ", " << mdl.angVelocity.y << ", " << mdl.angVelocity.z << std::endl;
+			std::cout << "Velocity: " << mdl.velocity.x << ", " << mdl.velocity.y << ", " << mdl.velocity.z << std::endl;
+			std::cout << "Angle: " << angle << std::endl;
 
 			mdl.angVelocity *= 0.90f; // damping
 			mdl.position += mdl.velocity * elapsedTime / 100.0f;
@@ -1388,6 +1435,25 @@ void Engine3D::move(float elapsedTime)
 
 	if (eventController != nullptr)
 	{
+		// While dragging a focused target, movement keys move the target, not the camera.
+		// SHAPE mode locks focusedEditorTarget; MODEL mode drags via crosshair focus.
+		bool draggingTarget = userMode == UserMode::EDITOR && keysPressed[SupportedKeys::MOUSE_LEFT_CLICK] &&
+			(!focusedEditorTarget.expired() ||
+				(repositionMode && placementMode == placementmode::MODEL && editingModel == nullptr && !modelsInFocus.empty()));
+		bool savedForward = keysPressed[SupportedKeys::W];
+		bool savedBackward = keysPressed[SupportedKeys::S];
+		bool savedLeft = keysPressed[SupportedKeys::A];
+		bool savedRight = keysPressed[SupportedKeys::D];
+		bool savedAscend = keysPressed[SupportedKeys::UP_ARROW];
+		bool savedDescend = keysPressed[SupportedKeys::DOWN_ARROW];
+		if (draggingTarget) {
+			keysPressed[SupportedKeys::W] = false;
+			keysPressed[SupportedKeys::S] = false;
+			keysPressed[SupportedKeys::A] = false;
+			keysPressed[SupportedKeys::D] = false;
+			keysPressed[SupportedKeys::UP_ARROW] = false;
+			keysPressed[SupportedKeys::DOWN_ARROW] = false;
+		}
 		//bool* keysPressed = eventController->getKeysPressed();
 		//std::cout << "mouseRelX: " << eventController->getMouseRelX() << ", mouseRelY: " << eventController->getMouseRelY() << std::endl;
 		//std::cout << "left: " << keysPressed[SupportedKeys::MOUSE_LEFT] << ", right: " << keysPressed[SupportedKeys::MOUSE_RIGHT] << ", up: " << keysPressed[SupportedKeys::MOUSE_UP] << ", down: " << keysPressed[SupportedKeys::MOUSE_DOWN] << std::endl;
@@ -1466,11 +1532,21 @@ void Engine3D::move(float elapsedTime)
 			} else if (keysPressed[SupportedKeys::RIGHT_ARROW]) {
 				setPersonPos(personPos + glm::normalize(glm::cross(personFront, personUp)) * personSpeed);
 			}
-			if (eventController->ascend(keysPressed)) {
-				setPersonPos(personPos - glm::normalize(glm::cross(personFront, personRight)) * personSpeed);
-			} else if (eventController->descend(keysPressed)) {
-				setPersonPos(personPos + glm::normalize(glm::cross(personFront, personRight)) * personSpeed);
+			if (!draggingTarget) {
+				if (eventController->ascend(keysPressed)) {
+					setPersonPos(personPos - glm::normalize(glm::cross(personFront, personRight)) * personSpeed);
+				} else if (eventController->descend(keysPressed)) {
+					setPersonPos(personPos + glm::normalize(glm::cross(personFront, personRight)) * personSpeed);
+				}
 			}
+		}
+		if (draggingTarget) {
+			keysPressed[SupportedKeys::W] = savedForward;
+			keysPressed[SupportedKeys::S] = savedBackward;
+			keysPressed[SupportedKeys::A] = savedLeft;
+			keysPressed[SupportedKeys::D] = savedRight;
+			keysPressed[SupportedKeys::UP_ARROW] = savedAscend;
+			keysPressed[SupportedKeys::DOWN_ARROW] = savedDescend;
 		}
 
 		//controls yaw and pitch
@@ -1710,8 +1786,34 @@ glm::mat4 Engine3D::getViewMatrixNoTranslation() const
 	return viewWithoutTranslation;
 }
 
-void Engine3D::setLevel(Level* level)
+void Engine3D::setEditorWebServer(EditorWebServer* server)
 {
+	editorWebServer = server;
+}
+
+void Engine3D::setLevel(Level* level, bool rebuildVertices)
+{
+	if (level == nullptr) return;
+	std::lock_guard<std::mutex> lock(mtx);
+	ptrModelsToRender.clear();
+	modelsInFocus.clear();
+	finalModelsToRender.clear();
+	finalCubeModelsToRender.clear();
+	finalTransparentModelsToRender.clear();
+	finalSkyBoxToRender.reset();
+	editingModel.reset();
+	deletingModel.reset();
+	copyingModel.reset();
+	focusedEditorTarget.reset();
+	focusedEditorToken = 0;
+	focusRefreshPending = true;
+	modelsToDelete.clear();
+	modelIdToDelete = 0;
+	editingCompoundModelPartsCount = 0;
+	pointLights.clear();
+	spotLights.clear();
+	assignedFlashLight = false;
+	std::map<const model*, std::shared_ptr<model>> copiedModels;
 	for (auto &ptrModel : level->models)
 	{
 		model& m = *ptrModel;
@@ -1725,7 +1827,9 @@ void Engine3D::setLevel(Level* level)
 		{
 			ptrModelsToRender.push_back(std::make_shared<model>(m));
 		}
+		copiedModels[ptrModel.get()] = ptrModelsToRender.back();
 	}
+	CompoundModel::relinkCopiedParts(copiedModels);
 	modelPointsCnt = level->modelPointsCnt;
 	cubePointsCnt = level->cubePointsCnt;
 	float frontLength = glm::length(level->playerFront);
@@ -1752,4 +1856,16 @@ void Engine3D::setLevel(Level* level)
 		this->flashLight = level->flashLight;
 	}
 	this->level = std::make_shared<Level>(*level);
+	if (!modelWorkspace) {
+		hasCurrentLevelWriteTime = false;
+		if (!level->levelPath.empty()) {
+			lastLoadedLevel = std::make_shared<Level>(*level);
+			std::error_code error;
+			currentLevelWriteTime = std::filesystem::last_write_time(level->levelPath, error);
+			hasCurrentLevelWriteTime = !error;
+			lastLoadedLevelWriteTime = currentLevelWriteTime;
+			hasLastLoadedLevelWriteTime = hasCurrentLevelWriteTime;
+		}
+	}
+	if (rebuildVertices && renderingThread.joinable()) updateVerticesFlag = true;
 }

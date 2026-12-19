@@ -4,12 +4,17 @@ A compound model is a reusable asset containing shapes, nested compound models, 
 
 ## File Format
 
-Files are comma-separated text. `metadata` stores the asset ID; `model_name` is optional and is displayed when scrolling through models. See [README.md](README.md) for naming instructions.
+Files are comma-separated text. `metadata` stores the asset ID; optional `model_name` is displayed in the model selector. Unnamed models display their filename.
 
 ```text
 metadata,1001
 model_name,Example
 1,cube,box,1,1,1,true,0,0,0,0,0,0
+1,pyramid,box,2,3,2,true,0,0,0,0,0,0
+1,isoscelesTriangle,box,2,3,0,true,0,0,0,0,0,0
+1,triangularPrism,box,2,3,4,true,0,0,0,0,0,0
+1,circle,box,4,4,0,true,0,0,0,0,0,0
+1,cylinder,sideTexture,frontTexture,backTexture,4,4,3,true,0,0,0,0,0,0
 2,compoundModel,1,1,1,0,0,0,2,0,0,1002
 ```
 
@@ -31,13 +36,10 @@ Recursive loading adds each enclosing model to the front of the ancestry list. W
 
 ## Editor and Levels
 
-- Model placement loads the selected asset, creates runtime light/handle IDs, and updates part transforms and lights during the placement preview.
-- In CREATE or EDIT model mode, Ctrl+S saves parts in view and their matching lights. EDIT overwrites the selected asset while retaining its ID and name; parts outside the view are not included.
-- A level saves a compound instance as a `compoundModelRoot` reference and transform rather than saving its component shapes or lights separately. Loading the level expands that reference again.
-- Deleting a compound model in model placement mode removes matching light handles and lights as well as model parts. Shader light-count definitions are updated in the source file; the running shader is compiled at startup, so the new array sizes take effect after restart.
-
-## Current Limits
-
-- Nested model references are saved with scale `1,1,1`; their original scale is not preserved by `CompoundModel::save()`.
-- Editor save uses the visible parts, so check the view before overwriting an asset.
-- Automated tests cover several nesting, light-ID, placement and save/load cases; interactive editor workflows still require manual verification.
+- Create or load a model with the Model controls. This clears the current scene and opens that model for editing.
+- Edit the model's own shapes and the position, scale, and rotation of immediate submodel references. The referenced geometry and any deeper submodels remain read-only; load a child asset separately to edit its contents.
+- Save overwrites the opened model; Save As creates a new asset using the entered name. Save on a new model also uses the entered name. At least one shape is required.
+- After a successful model save, the editor returns to the last loaded or saved level, including unsaved in-memory changes. Without a previous level, the model stays open.
+- A level stores compound instances as references and transforms. Legacy per-instance shape overrides are rejected when loading so their data is not silently discarded.
+- Save detects changes made to the open file by another process. Reload it or use Save As instead of overwriting those changes.
+- Lighting shader light counts are fixed at startup; switching between scenes with different light counts may require an engine restart for correct lighting.
